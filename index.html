@@ -1,0 +1,2136 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Сосновый Лес и Озеро</title>
+    <!-- Подключение Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Подключение Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Подключение Tone.js для процедурного звука -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #0b1912;
+        }
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .glass-panel {
+            background: rgba(15, 28, 22, 0.65);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.37);
+        }
+        /* Сенсорный джойстик для мобильных устройств */
+        .touch-zone {
+            position: fixed;
+            bottom: 24px;
+            left: 24px;
+            width: 112px;
+            height: 112px;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1.5px solid rgba(255, 255, 255, 0.25);
+            display: none;
+            z-index: 20;
+        }
+        .touch-stick {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 44px;
+            height: 44px;
+            margin-top: -22px;
+            margin-left: -22px;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.45);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+            transition: transform 0.05s ease-out;
+        }
+        @media (pointer: coarse) {
+            .touch-zone {
+                display: block;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Канвас для 3D-рендеринга -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Стартовый экран / Меню -->
+    <div id="overlay" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm transition-opacity duration-500">
+        <div class="glass-panel rounded-3xl p-6 sm:p-8 max-w-md w-full text-center text-white">
+            <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-lg">
+                <svg class="w-9 h-9 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"></path>
+                </svg>
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-bold mb-2 tracking-tight">Сосновый Лес и Озеро</h1>
+            <p class="text-emerald-100/80 text-sm sm:text-base mb-6 leading-relaxed">
+                Исследуйте живописный сосновый бор, прозрачное лесное озеро и найдите красный светящийся кристалл среди 20 спрятанных шкатулок.
+            </p>
+
+            <div class="bg-black/30 rounded-2xl p-4 mb-6 text-left text-xs sm:text-sm space-y-2 text-emerald-50/90">
+                <div class="flex justify-between gap-2"><span>Движение:</span> <span class="font-semibold text-amber-300 text-right">W A S D / Джойстик</span></div>
+                <div class="flex justify-between gap-2"><span>Бег / Прыжок:</span> <span class="font-semibold text-amber-300 text-right">Shift / Пробел</span></div>
+                <div class="flex justify-between gap-2"><span>Обзор:</span> <span class="font-semibold text-amber-300 text-right">Мышь / Свайп по экрану</span></div>
+                <div class="flex justify-between gap-2"><span>Шкатулки (20 шт.):</span> <span class="font-semibold text-amber-300 text-right">Клавиша E / Кнопка</span></div>
+            </div>
+
+            <button id="start-btn" class="w-full py-4 px-6 rounded-2xl font-bold text-slate-900 bg-gradient-to-r from-amber-300 via-yellow-300 to-emerald-300 hover:brightness-110 active:scale-95 transition-all shadow-lg shadow-amber-500/20 cursor-pointer">
+                Начать прогулку
+            </button>
+        </div>
+    </div>
+
+    <!-- Верхняя панель управления (HUD) -->
+    <div id="hud" class="fixed top-4 left-4 right-4 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none opacity-0 transition-opacity duration-500">
+        <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+            <div class="glass-panel px-4 py-2 rounded-2xl text-white flex items-center gap-3">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span id="location-label" class="text-xs sm:text-sm font-medium">Сосновый бор</span>
+            </div>
+            <!-- Счетчик открытых шкатулок и статус кристалла -->
+            <div class="glass-panel px-3.5 py-2 rounded-2xl text-white text-xs sm:text-sm font-medium flex items-center gap-2">
+                <span>🎁</span>
+                <span>Шкатулки: <strong id="chest-counter" class="text-amber-300">0/20</strong></span>
+                <span id="crystal-badge" class="hidden ml-1 px-2 py-0.5 rounded-full bg-red-500/30 border border-red-400/60 text-red-200 text-xs font-semibold animate-pulse">♦ Кристалл найден</span>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <!-- Индикатор времени суток (только чтение, без переключения вручную) -->
+            <div id="time-display" class="glass-panel px-3.5 py-2 rounded-2xl text-white text-xs sm:text-sm font-medium flex items-center gap-2 select-none">
+                <span>☀️</span>
+                <span id="time-label">Утро</span>
+            </div>
+            <button id="sound-btn" class="glass-panel px-3.5 py-2 rounded-2xl text-white text-xs sm:text-sm font-medium hover:bg-white/15 active:scale-95 transition cursor-pointer flex items-center gap-1.5">
+                <span id="sound-icon">🔊</span>
+                <span class="hidden sm:inline" id="sound-label">Звук вкл</span>
+            </button>
+            <button id="menu-btn" class="glass-panel px-3.5 py-2 rounded-2xl text-white text-xs sm:text-sm font-medium hover:bg-white/15 active:scale-95 transition cursor-pointer">
+                Пауза
+            </button>
+        </div>
+    </div>
+
+    <!-- Прицел в центре экрана -->
+    <div id="crosshair" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-white/50 pointer-events-none z-10 opacity-0 transition-opacity"></div>
+
+    <!-- Подсказка взаимодействия со шкатулкой -->
+    <button id="interact-prompt" class="fixed bottom-36 sm:bottom-24 left-1/2 -translate-x-1/2 z-20 glass-panel px-5 py-3 rounded-2xl text-white text-xs sm:text-sm font-semibold flex items-center gap-2.5 shadow-xl border border-amber-300/40 hover:bg-white/15 active:scale-95 transition hidden cursor-pointer">
+        <span class="text-lg">🎁</span>
+        <span id="interact-prompt-text">Открыть шкатулку <span class="text-amber-300">[E]</span></span>
+    </button>
+
+    <!-- Всплывающее уведомление о находке в шкатулке -->
+    <div id="loot-toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-20 glass-panel px-5 py-3.5 rounded-2xl text-white text-center max-w-sm w-[90%] pointer-events-none opacity-0 transition-all duration-300 -translate-y-2">
+        <div id="loot-title" class="text-sm sm:text-base font-bold text-amber-300 mb-0.5">Находка!</div>
+        <div id="loot-desc" class="text-xs sm:text-sm text-emerald-50/90">Вы нашли предмет</div>
+    </div>
+
+    <!-- Экран завершения игры при входе в каменную арку -->
+    <div id="win-modal" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/65 backdrop-blur-md hidden">
+        <div class="glass-panel rounded-3xl p-7 sm:p-9 max-w-md w-full text-center text-white border border-red-400/50 shadow-2xl">
+            <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-red-500 via-amber-400 to-rose-600 flex items-center justify-center shadow-lg text-3xl">
+                🏛️
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-bold mb-2 text-amber-300">Вы прошли игру!</h2>
+            <p class="text-emerald-50/90 text-sm sm:text-base mb-6 leading-relaxed">
+                Красный светящийся кристалл пробудил древнюю каменную арку у лесного озера, и вы шагнули в сияющий портал.
+            </p>
+            <button id="restart-btn" class="w-full py-3.5 px-6 rounded-2xl font-bold text-slate-900 bg-gradient-to-r from-amber-300 via-yellow-300 to-emerald-300 hover:brightness-110 active:scale-95 transition-all shadow-lg cursor-pointer">
+                Продолжить прогулку
+            </button>
+        </div>
+    </div>
+
+    <!-- Экран поражения от ночного волка -->
+    <div id="gameover-modal" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-red-950/80 backdrop-blur-md hidden">
+        <div class="glass-panel rounded-3xl p-7 sm:p-9 max-w-md w-full text-center text-white border border-red-500/70 shadow-2xl">
+            <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-red-600 to-black flex items-center justify-center shadow-lg text-3xl">
+                🐺
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-bold mb-2 text-red-400">Волк настиг вас!</h2>
+            <p class="text-red-100/90 text-sm sm:text-base mb-6 leading-relaxed">
+                Ночной хищник подкрался слишком близко. Смотрите прямо на него 4 секунды, чтобы отпугнуть!
+            </p>
+            <button id="retry-wolf-btn" class="w-full py-3.5 px-6 rounded-2xl font-bold text-white bg-gradient-to-r from-red-600 to-rose-700 hover:brightness-110 active:scale-95 transition-all shadow-lg cursor-pointer">
+                Попробовать снова
+            </button>
+        </div>
+    </div>
+
+    <!-- Индикатор отпугивания волка взглядом -->
+    <div id="wolf-stare-hud" class="fixed bottom-28 sm:bottom-16 left-1/2 -translate-x-1/2 z-20 glass-panel px-4 py-2.5 rounded-2xl text-white text-center w-64 pointer-events-none hidden border border-red-500/60">
+        <div class="text-xs font-bold text-red-300 mb-1.5 flex items-center justify-between">
+            <span>👁️ Смотрите на волка!</span>
+            <span id="wolf-stare-sec">0.0 / 4.0 с</span>
+        </div>
+        <div class="w-full h-2 bg-black/50 rounded-full overflow-hidden">
+            <div id="wolf-stare-bar" class="h-full bg-gradient-to-r from-red-500 to-amber-400 transition-all duration-75" style="width: 0%"></div>
+        </div>
+    </div>
+
+    <!-- Сенсорный джойстик движения для мобильных устройств -->
+    <div id="move-zone" class="touch-zone"><div id="move-stick" class="touch-stick"></div></div>
+
+    <script>
+        // ==========================================
+        // ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ И СОСТОЯНИЕ ИГРЫ
+        // ==========================================
+        let scene, camera, renderer, clock;
+        let sunLight, hemiLight, sunSphere, sunGlowSprite;
+        let sunCrepuscularRays = [];
+        let waterMesh, grassInstancedMesh, dustParticles, starsPoints;
+        let godRays = [];
+        let trees = [];
+        let fishList = [];
+        let chests = [];
+        let openedChestsCount = 0;
+        let crystalFound = false;
+        let chestOpenedThisNight = false;
+        let nearestChest = null;
+        let lootToastTimeout = null;
+
+        // Каменная арка и финал у озера
+        let stoneArchGroup = null;
+        let archPortalGlow = null;
+        let archLight = null;
+        let archRays = [];
+        let archTriggered = false;
+        let archRiseProgress = 0;
+        let cameraFocusTimer = 0;
+        let gameWon = false;
+        let gameOver = false;
+
+        // Ночной волк с красными глазами
+        const WOLF_SOUND_URLS = [
+            'https://files.catbox.moe/1gwgdy.mp3',
+            'https://files.catbox.moe/m2j8ep.mp3',
+            'https://files.catbox.moe/uv6tsl.mp3',
+            'https://files.catbox.moe/x497m3.mp3',
+            'https://files.catbox.moe/172zgm.mp3'
+        ];
+        let wolfAudioElements = [];
+        let activeWolfAudio = null;
+        let lastWolfSoundIdx = -1;
+        let wolfGroup = null;
+        let wolfEyeGlowLeft = null;
+        let wolfEyeGlowRight = null;
+        let wolfLegFL = null, wolfLegFR = null, wolfLegBL = null, wolfLegBR = null;
+        let wolfState = 'hidden'; // 'hidden' | 'charging' | 'fleeing' | 'cooldown'
+        let wolfTimer = 0;
+        let wolfStareTime = 0;
+        let wolfFleeDir = new THREE.Vector3();
+
+        let isPlaying = false;
+        let soundEnabled = true;
+        let audioInitialized = false;
+
+        // Вспомогательные аудио-объекты
+        let windNoise, windFilter, bgMusicAudio, forestSoundsAudio, nightMusicAudio, middayAudio, stepSynth, stepFilter;
+        let middayAudioContext = null;
+        let middayGainNode = null;
+        let middaySourceNode = null;
+        let middayAudioTriggered = false;
+        let isMiddayPlaying = false;
+        let stepTimer = 0;
+
+        // Параметры игрока и камеры (чувствительность обзора x2)
+        const LOOK_SENSITIVITY_MOUSE = 0.0044;
+        const LOOK_SENSITIVITY_TOUCH = 0.009;
+        const player = {
+            position: new THREE.Vector3(0, 2.2, 26),
+            velocity: new THREE.Vector3(),
+            yaw: 0,
+            pitch: 0,
+            height: 2.1,
+            speed: 7.5,
+            sprintMultiplier: 1.75,
+            jumpForce: 9.0,
+            onGround: false
+        };
+
+        // Ввод с клавиатуры, мыши и сенсорного экрана
+        const keys = {};
+        let isMouseDragging = false;
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+        const touchMove = { active: false, id: null, startX: 0, startY: 0, dx: 0, dy: 0 };
+        const touchLook = { active: false, id: null, lastX: 0, lastY: 0 };
+
+        // Автоматический цикл времени суток:
+        // Утро: 30с -> День: 40с -> Закат: 20с -> Ночь: 60с
+        const DAY_PHASES = [
+            { name: 'Утро', icon: '☀️', duration: 30 },
+            { name: 'День', icon: '🌤️', duration: 40 },
+            { name: 'Закат', icon: '🌅', duration: 20 },
+            { name: 'Ночь', icon: '🌙', duration: 60 }
+        ];
+        let currentPhaseIndex = 0;
+        let phaseTimer = 0;
+
+        // Варианты обычных находок в шкатулках
+        const REGULAR_LOOT = [
+            { name: 'Старинная медная монета', icon: '🪙' },
+            { name: 'Кусочек солнечного янтаря', icon: '🟠' },
+            { name: 'Резная кедровая шишка', icon: '🌲' },
+            { name: 'Серебряный лесной компас', icon: '🧭' },
+            { name: 'Свиток древнего лесника', icon: '📜' },
+            { name: 'Хрустальный осколок росы', icon: '💧' },
+            { name: 'Изумрудный моховой камень', icon: '🟢' },
+            { name: 'Ключ от старой сторожки', icon: '🗝️' },
+            { name: 'Перо лесного филина', icon: '🪶' },
+            { name: 'Амулет северного ветра', icon: '🎐' }
+        ];
+
+        // ==========================================
+        // ИНИЦИАЛИЗАЦИЯ 3D-СЦЕНЫ
+        // ==========================================
+        function initScene() {
+            const canvas = document.getElementById('game-canvas');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x9ec5ab);
+            scene.fog = new THREE.FogExp2(0x9ec5ab, 0.0115);
+
+            camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.1, 320);
+            camera.rotation.order = 'YXZ';
+
+            renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.BasicShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+
+            clock = new THREE.Clock();
+
+            setupLightingAndSun();
+            buildTerrain();
+            buildWater();
+            buildLakeStonesAndFish();
+            buildPineForest();
+            buildChests();
+            buildStoneArch();
+            buildNightWolf();
+            buildGrass();
+            buildGodRaysAndDust();
+            buildStars();
+
+            player.position.y = getTerrainHeight(player.position.x, player.position.z) + player.height;
+            camera.position.copy(player.position);
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        // ==========================================
+        // ОСВЕЩЕНИЕ, СОЛНЦЕ И СОЛНЕЧНЫЕ ЛУЧИ
+        // ==========================================
+        function setupLightingAndSun() {
+            hemiLight = new THREE.HemisphereLight(0xdff5ff, 0x3b5234, 0.85);
+            scene.add(hemiLight);
+
+            sunLight = new THREE.DirectionalLight(0xffffff, 1.55);
+            sunLight.position.set(55, 72, -65);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 1024;
+            sunLight.shadow.mapSize.height = 1024;
+            sunLight.shadow.camera.near = 15;
+            sunLight.shadow.camera.far = 180;
+            const d = 55;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0005;
+            scene.add(sunLight);
+
+            // Ярко-белый диск солнца и мягкий ореол
+            const sunGeo = new THREE.SphereGeometry(5.5, 16, 16);
+            const sunMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+            sunSphere = new THREE.Mesh(sunGeo, sunMat);
+            scene.add(sunSphere);
+
+            const glowMat = new THREE.SpriteMaterial({
+                map: createSunGlowTexture(),
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.9,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                fog: false
+            });
+            sunGlowSprite = new THREE.Sprite(glowMat);
+            sunGlowSprite.scale.set(48, 48, 1);
+            sunSphere.add(sunGlowSprite);
+
+            // Лучи, расходящиеся прямо от солнца
+            const rayTex = createRayTexture();
+            sunCrepuscularRays = [];
+            for (let i = 0; i < 8; i++) {
+                const rMat = new THREE.MeshBasicMaterial({
+                    map: rayTex,
+                    color: 0xfffbeb,
+                    transparent: true,
+                    opacity: 0.24,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false,
+                    side: THREE.DoubleSide,
+                    fog: false
+                });
+                const ray = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 95), rMat);
+                ray.rotation.z = (i / 8) * Math.PI * 2;
+                sunSphere.add(ray);
+                sunCrepuscularRays.push(ray);
+            }
+        }
+
+        // ==========================================
+        // ЗЕМЛЯ И БЕРЕГ ОЗЕРА
+        // ==========================================
+        function buildTerrain() {
+            const size = 240;
+            const segs = 90;
+            const geo = new THREE.PlaneGeometry(size, size, segs, segs);
+            geo.rotateX(-Math.PI / 2);
+
+            const pos = geo.attributes.position;
+            const colors = [];
+            const color = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const z = pos.getZ(i);
+                const y = getTerrainHeight(x, z);
+                pos.setY(i, y);
+
+                // Окраска рельефа: песчано-галечный берег и дно у озера, зелёный мох и хвоя в лесу
+                if (y < 0.25) {
+                    color.setHex(0x9c8b6e);
+                } else if (y < 0.7) {
+                    color.setHex(0x526b3c);
+                } else {
+                    color.setHex(0x2f5429).lerp(new THREE.Color(0x3f6934), Math.min(1, y / 6));
+                }
+                colors.push(color.r, color.g, color.b);
+            }
+
+            geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            geo.computeVertexNormals();
+
+            const mat = new THREE.MeshLambertMaterial({
+                vertexColors: true
+            });
+
+            const terrain = new THREE.Mesh(geo, mat);
+            terrain.receiveShadow = true;
+            scene.add(terrain);
+        }
+
+        function getTerrainHeight(x, z) {
+            // Чаша озера с центром в (0, -18) и радиусом ~24
+            const lakeDist = Math.hypot(x, z - (-18));
+            let baseHeight = Math.sin(x * 0.045) * Math.cos(z * 0.045) * 1.45 +
+                             Math.sin(x * 0.11 + z * 0.08) * 0.45;
+
+            if (lakeDist < 24) {
+                const t = lakeDist / 24;
+                const depth = -2.4 * (1 - t * t);
+                return depth + baseHeight * t * 0.35;
+            } else if (lakeDist < 32) {
+                const blend = (lakeDist - 24) / 8;
+                return (0.25 + baseHeight * 0.45) * blend + 0.15 * (1 - blend);
+            }
+
+            // Пологие холмы по краям соснового бора
+            const outerDist = Math.max(0, Math.hypot(x, z) - 48);
+            return 0.45 + baseHeight + outerDist * 0.055;
+        }
+
+        // ==========================================
+        // ПРОЗРАЧНОЕ ОЗЕРО, КАМУШКИ И РЫБКИ
+        // ==========================================
+        function buildWater() {
+            const waterGeo = new THREE.CircleGeometry(24.5, 48);
+            waterGeo.rotateX(-Math.PI / 2);
+
+            const waterMat = new THREE.MeshPhongMaterial({
+                color: 0x1e88a8,
+                emissive: 0x062430,
+                specular: 0xdff7ff,
+                shininess: 95,
+                transparent: true,
+                opacity: 0.42,
+                depthWrite: false
+            });
+
+            waterMesh = new THREE.Mesh(waterGeo, waterMat);
+            waterMesh.position.set(0, -0.05, -18);
+            scene.add(waterMesh);
+        }
+
+        function buildLakeStonesAndFish() {
+            const lakeZ = -18;
+            const pebbleColors = [
+                0xe11d48, // рубиново-розовый
+                0xf59e0b, // янтарный
+                0x38bdf8, // бирюзовый
+                0xa855f7, // аметистовый
+                0xfef08a, // светло-песочный
+                0x10b981, // нефритовый
+                0xf97316, // коралловый
+                0xe2e8f0  // белый кварц
+            ];
+
+            // Разноцветные камушки на дне озера (InstancedMesh для высокой производительности)
+            const stoneCount = 150;
+            const stoneGeo = new THREE.DodecahedronGeometry(1, 0);
+            const stoneMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+            const stoneInstanced = new THREE.InstancedMesh(stoneGeo, stoneMat, stoneCount);
+            const dummy = new THREE.Object3D();
+            const colorObj = new THREE.Color();
+
+            for (let i = 0; i < stoneCount; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const r = 1.5 + Math.random() * 21.5;
+                const x = Math.cos(angle) * r;
+                const z = lakeZ + Math.sin(angle) * r;
+                const y = getTerrainHeight(x, z);
+
+                const sx = 0.14 + Math.random() * 0.34;
+                const sy = 0.08 + Math.random() * 0.16;
+                const sz = 0.14 + Math.random() * 0.34;
+                dummy.position.set(x, y + sy * 0.45, z);
+                dummy.rotation.set(Math.random() * 0.4, Math.random() * Math.PI * 2, Math.random() * 0.4);
+                dummy.scale.set(sx, sy, sz);
+                dummy.updateMatrix();
+                stoneInstanced.setMatrixAt(i, dummy.matrix);
+
+                colorObj.setHex(pebbleColors[i % pebbleColors.length]);
+                stoneInstanced.setColorAt(i, colorObj);
+            }
+            stoneInstanced.instanceMatrix.needsUpdate = true;
+            if (stoneInstanced.instanceColor) stoneInstanced.instanceColor.needsUpdate = true;
+            scene.add(stoneInstanced);
+
+            // Плавающие в воде рыбки
+            const fishColors = [0xff6b35, 0xfbbf24, 0x38bdf8, 0xf43f5e, 0xfde047, 0x34d399];
+            fishList = [];
+            for (let i = 0; i < 16; i++) {
+                const fishGroup = new THREE.Group();
+                const col = fishColors[i % fishColors.length];
+                const bodyMat = new THREE.MeshLambertMaterial({ color: col });
+
+                const bodyGeo = new THREE.ConeGeometry(0.11, 0.42, 6);
+                bodyGeo.rotateX(Math.PI / 2);
+                const body = new THREE.Mesh(bodyGeo, bodyMat);
+                fishGroup.add(body);
+
+                const tailGeo = new THREE.ConeGeometry(0.09, 0.18, 4);
+                tailGeo.rotateX(-Math.PI / 2);
+                const tail = new THREE.Mesh(tailGeo, bodyMat);
+                tail.position.z = -0.25;
+                fishGroup.add(tail);
+
+                const orbitRadius = 3.5 + Math.random() * 16.5;
+                const angle = Math.random() * Math.PI * 2;
+                const depth = -0.55 - Math.random() * 0.9;
+                const speed = (0.14 + Math.random() * 0.18) * (i % 2 === 0 ? 1 : -1);
+
+                fishGroup.position.set(
+                    Math.cos(angle) * orbitRadius,
+                    depth,
+                    lakeZ + Math.sin(angle) * orbitRadius
+                );
+                scene.add(fishGroup);
+
+                fishList.push({
+                    group: fishGroup,
+                    tail,
+                    orbitRadius,
+                    angle,
+                    depth,
+                    orbitSpeed: speed,
+                    phase: Math.random() * Math.PI * 2
+                });
+            }
+        }
+
+        // ==========================================
+        // СОСНОВЫЙ БОР
+        // ==========================================
+        function buildPineForest() {
+            trees = [];
+            const trunkMat = new THREE.MeshLambertMaterial({ color: 0x4a2e1b });
+            const foliageMats = [
+                new THREE.MeshLambertMaterial({ color: 0x1b4328 }),
+                new THREE.MeshLambertMaterial({ color: 0x225231 }),
+                new THREE.MeshLambertMaterial({ color: 0x163821 })
+            ];
+
+            const trunkGeo = new THREE.CylinderGeometry(0.55, 1, 1, 6);
+            const coneGeo = new THREE.ConeGeometry(1, 1, 6);
+
+            let placed = 0;
+            let attempts = 0;
+            while (placed < 185 && attempts < 2000) {
+                attempts++;
+                const angle = Math.random() * Math.PI * 2;
+                const radius = 12 + Math.random() * 94;
+                const x = Math.cos(angle) * radius;
+                const z = Math.sin(angle) * radius;
+
+                // Не ставим сосны в озеро и прямо на точку спавна
+                if (Math.hypot(x, z - (-18)) < 25.5) continue;
+                if (Math.hypot(x - player.position.x, z - player.position.z) < 5.5) continue;
+
+                const y = getTerrainHeight(x, z);
+                const scale = 0.8 + Math.random() * 0.65;
+                const trunkHeight = 7.5 * scale;
+                const trunkRadius = 0.34 * scale;
+
+                const treeGroup = new THREE.Group();
+                treeGroup.position.set(x, y, z);
+
+                const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+                trunk.scale.set(trunkRadius, trunkHeight, trunkRadius);
+                trunk.position.y = trunkHeight * 0.5;
+                trunk.castShadow = placed % 2 === 0;
+                treeGroup.add(trunk);
+
+                const fMat = foliageMats[placed % foliageMats.length];
+                const tiers = 3;
+                for (let t = 0; t < tiers; t++) {
+                    const tierRatio = t / tiers;
+                    const coneR = (2.6 - tierRatio * 1.45) * scale;
+                    const coneH = (3.8 - tierRatio * 0.8) * scale;
+                    const cone = new THREE.Mesh(coneGeo, fMat);
+                    cone.scale.set(coneR, coneH, coneR);
+                    cone.position.y = trunkHeight * (0.45 + tierRatio * 0.48);
+                    cone.rotation.y = Math.random() * Math.PI;
+                    cone.castShadow = placed % 2 === 0;
+                    treeGroup.add(cone);
+                }
+
+                scene.add(treeGroup);
+                trees.push({ x, z, radius: trunkRadius });
+                placed++;
+            }
+        }
+
+        // ==========================================
+        // 20 ШКАТУЛОК ПО КАРТЕ И ЛОГИКА КРАСНОГО КРИСТАЛЛА
+        // ==========================================
+        function buildChests() {
+            chests = [];
+            openedChestsCount = 0;
+            crystalFound = false;
+
+            const woodMat = new THREE.MeshLambertMaterial({ color: 0x6b3a1e });
+            const goldTrimMat = new THREE.MeshPhongMaterial({ color: 0xfbbf24, shininess: 80 });
+            const beaconMat = new THREE.MeshBasicMaterial({
+                color: 0xfde047,
+                transparent: true,
+                opacity: 0.75
+            });
+
+            let placed = 0;
+            let attempts = 0;
+            while (placed < 20 && attempts < 2500) {
+                attempts++;
+                const angle = (placed / 20) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+                const radius = 16 + Math.random() * 76;
+                const x = Math.cos(angle) * radius;
+                const z = Math.sin(angle) * radius;
+
+                // Не ставим шкатулки в озеро, слишком близко к спавну, деревьям или другим шкатулкам
+                if (Math.hypot(x, z - (-18)) < 26.5) continue;
+                if (Math.hypot(x - player.position.x, z - player.position.z) < 7) continue;
+
+                let tooClose = false;
+                for (let t of trees) {
+                    if (Math.hypot(x - t.x, z - t.z) < t.radius + 1.4) {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (tooClose) continue;
+
+                for (let c of chests) {
+                    if (Math.hypot(x - c.x, z - c.z) < 11) {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (tooClose) continue;
+
+                const y = getTerrainHeight(x, z);
+                const chestGroup = new THREE.Group();
+                chestGroup.position.set(x, y, z);
+                chestGroup.rotation.y = Math.random() * Math.PI * 2;
+
+                // Основание шкатулки
+                const base = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.46, 0.68), woodMat);
+                base.position.y = 0.23;
+                base.castShadow = true;
+                chestGroup.add(base);
+
+                // Золотая окантовка и замок
+                const band = new THREE.Mesh(new THREE.BoxGeometry(0.99, 0.08, 0.72), goldTrimMat);
+                band.position.y = 0.43;
+                chestGroup.add(band);
+
+                const lock = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.06), goldTrimMat);
+                lock.position.set(0, 0.42, 0.35);
+                chestGroup.add(lock);
+
+                // Откидная крышка с точкой вращения сзади
+                const lidPivot = new THREE.Group();
+                lidPivot.position.set(0, 0.46, -0.34);
+                const lid = new THREE.Mesh(new THREE.BoxGeometry(0.97, 0.22, 0.68), woodMat);
+                lid.position.set(0, 0.11, 0.34);
+                lid.castShadow = true;
+                lidPivot.add(lid);
+                chestGroup.add(lidPivot);
+
+                // Небольшой светящийся индикатор над закрытой шкатулкой
+                const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), beaconMat);
+                beacon.position.set(0, 1.05, 0);
+                chestGroup.add(beacon);
+
+                scene.add(chestGroup);
+
+                chests.push({
+                    id: placed + 1,
+                    x,
+                    y,
+                    z,
+                    group: chestGroup,
+                    lidPivot,
+                    beacon,
+                    opened: false,
+                    openProgress: 0,
+                    isCrystal: false,
+                    itemMesh: null,
+                    itemLight: null
+                });
+                placed++;
+            }
+        }
+
+        function openChest(chest) {
+            if (!chest || chest.opened) return;
+
+            // Открывать шкатулки можно только ночью и не более 1 шкатулки за каждую ночь
+            if (currentPhaseIndex !== 3) {
+                showLootToast('🌙 Шкатулка заперта', 'Открывать шкатулки можно только ночью.');
+                return;
+            }
+            if (chestOpenedThisNight) {
+                showLootToast('⏳ Подождите следующую ночь', 'За одну ночь можно открыть только 1 шкатулку.');
+                return;
+            }
+
+            chest.opened = true;
+            chestOpenedThisNight = true;
+            openedChestsCount++;
+
+            if (chest.beacon) {
+                chest.beacon.visible = false;
+            }
+
+            // Гарантия: красный светящийся кристалл НЕ может выпасть в первых 10 открытых шкатулках
+            let dropCrystal = false;
+            if (openedChestsCount > 10 && !crystalFound) {
+                const remainingAfterThis = chests.length - openedChestsCount;
+                const chance = remainingAfterThis <= 0 ? 1 : (1 / (remainingAfterThis + 1)) * 1.45;
+                if (Math.random() < chance || remainingAfterThis === 0) {
+                    dropCrystal = true;
+                    crystalFound = true;
+                    chest.isCrystal = true;
+                }
+            }
+
+            if (dropCrystal) {
+                // Красный светящийся кристалл
+                const crystalGeo = new THREE.OctahedronGeometry(0.24, 0);
+                crystalGeo.scale(0.85, 1.45, 0.85);
+                const crystalMat = new THREE.MeshPhongMaterial({
+                    color: 0xff1e42,
+                    emissive: 0xff002b,
+                    emissiveIntensity: 1.4,
+                    shininess: 120
+                });
+                const crystalMesh = new THREE.Mesh(crystalGeo, crystalMat);
+                crystalMesh.position.set(0, 0.72, 0);
+                chest.group.add(crystalMesh);
+                chest.itemMesh = crystalMesh;
+
+                const redLight = new THREE.PointLight(0xff1e42, 3.2, 11);
+                redLight.position.set(0, 1.0, 0);
+                chest.group.add(redLight);
+                chest.itemLight = redLight;
+
+                document.getElementById('crystal-badge').classList.remove('hidden');
+                showLootToast('♦ Красный светящийся кристалл!', 'Вы нашли легендарный красный кристалл! Подойдите к берегу озера.');
+                playChestOpenSound(true);
+            } else {
+                // Обычная лесная находка
+                const loot = REGULAR_LOOT[(openedChestsCount - 1) % REGULAR_LOOT.length];
+                const itemGeo = new THREE.DodecahedronGeometry(0.16, 0);
+                const itemMat = new THREE.MeshPhongMaterial({
+                    color: 0xfbbf24,
+                    emissive: 0x78350f,
+                    emissiveIntensity: 0.45,
+                    shininess: 90
+                });
+                const itemMesh = new THREE.Mesh(itemGeo, itemMat);
+                itemMesh.position.set(0, 0.64, 0);
+                chest.group.add(itemMesh);
+                chest.itemMesh = itemMesh;
+
+                showLootToast(`${loot.icon} ${loot.name}`, 'Это не тот кристалл.');
+                playChestOpenSound(false);
+            }
+
+            document.getElementById('chest-counter').textContent = `${openedChestsCount}/${chests.length}`;
+        }
+
+        function showLootToast(title, desc) {
+            const toast = document.getElementById('loot-toast');
+            document.getElementById('loot-title').textContent = title;
+            document.getElementById('loot-desc').textContent = desc;
+            toast.classList.remove('opacity-0', '-translate-y-2');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            if (lootToastTimeout) clearTimeout(lootToastTimeout);
+            lootToastTimeout = setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-2');
+                toast.classList.remove('opacity-100', 'translate-y-0');
+            }, 4200);
+        }
+
+        function playChestOpenSound(isCrystal) {
+            if (!soundEnabled || typeof Tone === 'undefined') return;
+            try {
+                const synth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: 'triangle' },
+                    envelope: { attack: 0.02, decay: 0.25, sustain: 0.1, release: 0.8 }
+                }).toDestination();
+                synth.volume.value = -10;
+                if (isCrystal) {
+                    synth.triggerAttackRelease(['C5', 'E5', 'G5', 'B5', 'C6'], '4n');
+                } else {
+                    synth.triggerAttackRelease(['E4', 'G4', 'B4'], '8n');
+                }
+            } catch (e) {}
+        }
+
+        // ==========================================
+        // КАМЕННАЯ АРКА У ОЗЕРА И ЛУЧИ ПОРТАЛА
+        // ==========================================
+        function buildStoneArch() {
+            stoneArchGroup = new THREE.Group();
+            const archX = 0;
+            const archZ = 6.2; // Южный берег лесного озера
+            const groundY = getTerrainHeight(archX, archZ);
+            stoneArchGroup.position.set(archX, groundY - 7.5, archZ);
+            stoneArchGroup.visible = false;
+
+            const stoneMat = new THREE.MeshLambertMaterial({ color: 0x57534e });
+            const runeMat = new THREE.MeshBasicMaterial({ color: 0xff2a55 });
+
+            // Левая и правая колонны арки
+            const pillarGeo = new THREE.BoxGeometry(1.15, 5.2, 1.25);
+            const leftPillar = new THREE.Mesh(pillarGeo, stoneMat);
+            leftPillar.position.set(-1.95, 2.6, 0);
+            leftPillar.castShadow = true;
+            stoneArchGroup.add(leftPillar);
+
+            const rightPillar = new THREE.Mesh(pillarGeo, stoneMat);
+            rightPillar.position.set(1.95, 2.6, 0);
+            rightPillar.castShadow = true;
+            stoneArchGroup.add(rightPillar);
+
+            // Верхняя перемычка и замковый камень
+            const lintel = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.15, 1.4), stoneMat);
+            lintel.position.set(0, 5.65, 0);
+            lintel.castShadow = true;
+            stoneArchGroup.add(lintel);
+
+            const keystone = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.45, 1.55), stoneMat);
+            keystone.position.set(0, 5.8, 0);
+            stoneArchGroup.add(keystone);
+
+            // Светящиеся руны и сияющее полотно портала внутри арки
+            const runeStone = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), runeMat);
+            runeStone.position.set(0, 5.8, 0.82);
+            stoneArchGroup.add(runeStone);
+
+            const portalGeo = new THREE.PlaneGeometry(2.75, 5.0);
+            const portalMat = new THREE.MeshBasicMaterial({
+                color: 0xff4d6d,
+                transparent: true,
+                opacity: 0.35,
+                blending: THREE.AdditiveBlending,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            archPortalGlow = new THREE.Mesh(portalGeo, portalMat);
+            archPortalGlow.position.set(0, 2.55, 0);
+            stoneArchGroup.add(archPortalGlow);
+
+            // Лучи света, исходящие из арки
+            const rayTex = createRayTexture();
+            archRays = [];
+            for (let i = 0; i < 8; i++) {
+                const rMat = new THREE.MeshBasicMaterial({
+                    map: rayTex,
+                    color: 0xffccd5,
+                    transparent: true,
+                    opacity: 0.42,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false,
+                    side: THREE.DoubleSide
+                });
+                const ray = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 16), rMat);
+                ray.position.set((Math.random() - 0.5) * 1.6, 2.7, 0);
+                ray.rotation.x = Math.PI / 2 + (Math.random() - 0.5) * 0.25;
+                ray.rotation.z = (i / 8) * Math.PI * 2;
+                stoneArchGroup.add(ray);
+                archRays.push(ray);
+            }
+
+            archLight = new THREE.PointLight(0xff2a55, 0, 22);
+            archLight.position.set(0, 3.0, 0);
+            stoneArchGroup.add(archLight);
+
+            scene.add(stoneArchGroup);
+        }
+
+        function triggerStoneArch() {
+            if (archTriggered || !stoneArchGroup) return;
+            archTriggered = true;
+            archRiseProgress = 0;
+            stoneArchGroup.visible = true;
+            cameraFocusTimer = 2.0;
+            showLootToast('🏛️ Древняя каменная арка пробудилась!', 'Войдите в сияющие лучи арки на берегу озера.');
+            playChestOpenSound(true);
+        }
+
+        // ==========================================
+        // НОЧНОЙ ВОЛК С КРАСНЫМИ ГЛАЗАМИ
+        // ==========================================
+        function preloadWolfSounds() {
+            if (wolfAudioElements.length > 0) return;
+            for (let i = 0; i < WOLF_SOUND_URLS.length; i++) {
+                const a = new Audio(`${WOLF_SOUND_URLS[i]}?v=${i}`);
+                a.preload = 'auto';
+                a.volume = 1.0;
+                wolfAudioElements.push(a);
+            }
+        }
+
+        function playRandomWolfSound() {
+            if (!soundEnabled) return;
+            preloadWolfSounds();
+            stopWolfSound();
+            if (wolfAudioElements.length === 0) return;
+
+            let idx = Math.floor(Math.random() * wolfAudioElements.length);
+            if (wolfAudioElements.length > 1 && idx === lastWolfSoundIdx) {
+                idx = (idx + 1 + Math.floor(Math.random() * (wolfAudioElements.length - 1))) % wolfAudioElements.length;
+            }
+            lastWolfSoundIdx = idx;
+
+            activeWolfAudio = wolfAudioElements[idx];
+            try {
+                activeWolfAudio.pause();
+                activeWolfAudio.currentTime = 0;
+                activeWolfAudio.volume = 1.0;
+                const p = activeWolfAudio.play();
+                if (p && p.catch) p.catch(() => {});
+            } catch (e) {}
+        }
+
+        function stopWolfSound() {
+            for (let i = 0; i < wolfAudioElements.length; i++) {
+                try {
+                    wolfAudioElements[i].pause();
+                    wolfAudioElements[i].currentTime = 0;
+                } catch (e) {}
+            }
+            activeWolfAudio = null;
+        }
+
+        function buildNightWolf() {
+            wolfGroup = new THREE.Group();
+            wolfGroup.visible = false;
+
+            const furMat = new THREE.MeshLambertMaterial({ color: 0x0b0b0e });
+            const darkFurMat = new THREE.MeshLambertMaterial({ color: 0x050507 });
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff0019, fog: false });
+            const fangMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+
+            // Тело и грудь хищника
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.78, 1.65), furMat);
+            body.position.set(0, 0.92, 0);
+            wolfGroup.add(body);
+
+            const chest = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.88, 0.75), darkFurMat);
+            chest.position.set(0, 0.98, 0.55);
+            wolfGroup.add(chest);
+
+            // Голова, морда, уши и клыки
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.62, 0.68), furMat);
+            head.position.set(0, 1.32, 1.05);
+            wolfGroup.add(head);
+
+            const snout = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.3, 0.52), darkFurMat);
+            snout.position.set(0, 1.22, 1.48);
+            wolfGroup.add(snout);
+
+            // Острые уши
+            const earGeo = new THREE.ConeGeometry(0.13, 0.34, 4);
+            const leftEar = new THREE.Mesh(earGeo, darkFurMat);
+            leftEar.position.set(-0.2, 1.76, 0.95);
+            wolfGroup.add(leftEar);
+
+            const rightEar = new THREE.Mesh(earGeo, darkFurMat);
+            rightEar.position.set(0.2, 1.76, 0.95);
+            wolfGroup.add(rightEar);
+
+            // Ярко-красные светящиеся глаза
+            const eyeGeo = new THREE.SphereGeometry(0.075, 8, 8);
+            const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+            leftEye.position.set(-0.17, 1.38, 1.39);
+            wolfGroup.add(leftEye);
+
+            const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+            rightEye.position.set(0.17, 1.38, 1.39);
+            wolfGroup.add(rightEye);
+
+            const eyeGlowTex = createRedEyeGlowTexture();
+            const eyeSpriteMat = new THREE.SpriteMaterial({
+                map: eyeGlowTex,
+                color: 0xff0022,
+                transparent: true,
+                opacity: 0.95,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                fog: false
+            });
+            wolfEyeGlowLeft = new THREE.Sprite(eyeSpriteMat);
+            wolfEyeGlowLeft.scale.set(0.65, 0.65, 1);
+            wolfEyeGlowLeft.position.copy(leftEye.position);
+            wolfGroup.add(wolfEyeGlowLeft);
+
+            wolfEyeGlowRight = new THREE.Sprite(eyeSpriteMat);
+            wolfEyeGlowRight.scale.set(0.65, 0.65, 1);
+            wolfEyeGlowRight.position.copy(rightEye.position);
+            wolfGroup.add(wolfEyeGlowRight);
+
+            // Белые клыки
+            const fangGeo = new THREE.ConeGeometry(0.035, 0.14, 4);
+            fangGeo.rotateX(Math.PI);
+            const fangL = new THREE.Mesh(fangGeo, fangMat);
+            fangL.position.set(-0.11, 1.07, 1.65);
+            wolfGroup.add(fangL);
+            const fangR = new THREE.Mesh(fangGeo, fangMat);
+            fangR.position.set(0.11, 1.07, 1.65);
+            wolfGroup.add(fangR);
+
+            // Лапы и хвост
+            const legGeo = new THREE.BoxGeometry(0.2, 0.72, 0.22);
+            wolfLegFL = new THREE.Mesh(legGeo, darkFurMat);
+            wolfLegFL.position.set(-0.26, 0.36, 0.58);
+            wolfGroup.add(wolfLegFL);
+
+            wolfLegFR = new THREE.Mesh(legGeo, darkFurMat);
+            wolfLegFR.position.set(0.26, 0.36, 0.58);
+            wolfGroup.add(wolfLegFR);
+
+            wolfLegBL = new THREE.Mesh(legGeo, darkFurMat);
+            wolfLegBL.position.set(-0.26, 0.36, -0.58);
+            wolfGroup.add(wolfLegBL);
+
+            wolfLegBR = new THREE.Mesh(legGeo, darkFurMat);
+            wolfLegBR.position.set(0.26, 0.36, -0.58);
+            wolfGroup.add(wolfLegBR);
+
+            const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.78), furMat);
+            tail.position.set(0, 0.92, -1.05);
+            tail.rotation.x = -0.45;
+            wolfGroup.add(tail);
+
+            const wolfRedLight = new THREE.PointLight(0xff0019, 2.2, 8);
+            wolfRedLight.position.set(0, 1.5, 1.5);
+            wolfGroup.add(wolfRedLight);
+
+            scene.add(wolfGroup);
+        }
+
+        function spawnWolfAttack() {
+            if (!wolfGroup) return;
+            const angle = Math.random() * Math.PI * 2;
+            const dist = 42 + Math.random() * 8;
+            let wx = player.position.x + Math.cos(angle) * dist;
+            let wz = player.position.z + Math.sin(angle) * dist;
+
+            wx = Math.max(-100, Math.min(100, wx));
+            wz = Math.max(-100, Math.min(100, wz));
+            const wy = getTerrainHeight(wx, wz);
+
+            wolfGroup.position.set(wx, wy, wz);
+            wolfGroup.visible = true;
+            wolfState = 'charging';
+            wolfStareTime = 0;
+            playRandomWolfSound();
+        }
+
+        function resetWolf() {
+            wolfState = 'hidden';
+            wolfTimer = 0;
+            wolfStareTime = 0;
+            if (wolfGroup) wolfGroup.visible = false;
+            const hud = document.getElementById('wolf-stare-hud');
+            if (hud) hud.classList.add('hidden');
+        }
+
+        function updateNightWolf(delta, elapsed) {
+            if (!wolfGroup) return;
+            const stareHud = document.getElementById('wolf-stare-hud');
+            const stareBar = document.getElementById('wolf-stare-bar');
+            const stareSec = document.getElementById('wolf-stare-sec');
+
+            // Если сейчас не ночь или игра на паузе/окончена — прячем волка
+            if (currentPhaseIndex !== 3 || !isPlaying || gameWon || gameOver) {
+                if (wolfState !== 'hidden') {
+                    resetWolf();
+                }
+                return;
+            }
+
+            if (wolfState === 'hidden') {
+                spawnWolfAttack();
+                return;
+            }
+
+            if (wolfState === 'cooldown') {
+                wolfTimer -= delta;
+                if (stareHud) stareHud.classList.add('hidden');
+                if (wolfTimer <= 0) {
+                    spawnWolfAttack();
+                }
+                return;
+            }
+
+            // Анимация бега лап и мерцания красных глаз
+            const runCycle = Math.sin(elapsed * 18);
+            if (wolfLegFL) wolfLegFL.rotation.x = runCycle * 0.65;
+            if (wolfLegBR) wolfLegBR.rotation.x = runCycle * 0.65;
+            if (wolfLegFR) wolfLegFR.rotation.x = -runCycle * 0.65;
+            if (wolfLegBL) wolfLegBL.rotation.x = -runCycle * 0.65;
+
+            const pulseScale = 0.62 + Math.sin(elapsed * 14) * 0.12;
+            if (wolfEyeGlowLeft) wolfEyeGlowLeft.scale.set(pulseScale, pulseScale, 1);
+            if (wolfEyeGlowRight) wolfEyeGlowRight.scale.set(pulseScale, pulseScale, 1);
+
+            if (wolfState === 'fleeing') {
+                wolfTimer -= delta;
+                wolfGroup.position.x += wolfFleeDir.x * 13.5 * delta;
+                wolfGroup.position.z += wolfFleeDir.z * 13.5 * delta;
+                wolfGroup.position.y = getTerrainHeight(wolfGroup.position.x, wolfGroup.position.z);
+                wolfGroup.lookAt(
+                    wolfGroup.position.x + wolfFleeDir.x * 5,
+                    wolfGroup.position.y,
+                    wolfGroup.position.z + wolfFleeDir.z * 5
+                );
+                if (stareHud) stareHud.classList.add('hidden');
+
+                if (wolfTimer <= 0) {
+                    wolfGroup.visible = false;
+                    wolfState = 'cooldown';
+                    wolfTimer = 6.0; // Через 6 секунд снова бежит
+                }
+                return;
+            }
+
+            if (wolfState === 'charging') {
+                const dx = player.position.x - wolfGroup.position.x;
+                const dz = player.position.z - wolfGroup.position.z;
+                const dist = Math.hypot(dx, dz);
+
+                if (dist > 0.01) {
+                    const dirX = dx / dist;
+                    const dirZ = dz / dist;
+                    const wolfSpeed = 6.2;
+                    wolfGroup.position.x += dirX * wolfSpeed * delta;
+                    wolfGroup.position.z += dirZ * wolfSpeed * delta;
+                    wolfGroup.position.y = getTerrainHeight(wolfGroup.position.x, wolfGroup.position.z);
+                    wolfGroup.lookAt(player.position.x, wolfGroup.position.y, player.position.z);
+                }
+
+                // Проверка, смотрит ли игрок на волка
+                const camDir = new THREE.Vector3();
+                camera.getWorldDirection(camDir);
+                const toWolf = new THREE.Vector3(
+                    wolfGroup.position.x - camera.position.x,
+                    (wolfGroup.position.y + 1.2) - camera.position.y,
+                    wolfGroup.position.z - camera.position.z
+                ).normalize();
+
+                const alignment = camDir.dot(toWolf);
+                if (alignment > 0.86) {
+                    wolfStareTime += delta;
+                } else {
+                    wolfStareTime = Math.max(0, wolfStareTime - delta * 0.7);
+                }
+
+                if (stareHud && stareBar && stareSec) {
+                    stareHud.classList.remove('hidden');
+                    const pct = Math.min(100, (wolfStareTime / 4.0) * 100);
+                    stareBar.style.width = `${pct}%`;
+                    stareSec.textContent = `${Math.min(4.0, wolfStareTime).toFixed(1)} / 4.0 с`;
+                }
+
+                // Если игрок смотрел на волка 4 секунды — волк убегает
+                // Если игрок смотрел на волка 4 секунды — волк убегает, но фраза доигрывает до конца
+                if (wolfStareTime >= 4.0) {
+                    wolfState = 'fleeing';
+                    wolfTimer = 1.6;
+                    wolfStareTime = 0;
+                    const awayX = wolfGroup.position.x - player.position.x;
+                    const awayZ = wolfGroup.position.z - player.position.z;
+                    const awayLen = Math.max(0.01, Math.hypot(awayX, awayZ));
+                    wolfFleeDir.set(awayX / awayLen, 0, awayZ / awayLen);
+                    if (stareHud) stareHud.classList.add('hidden');
+                    return;
+                }
+
+                // Если волк добежал до игрока
+                if (dist < 1.65) {
+                    gameOver = true;
+                    isPlaying = false;
+                    stopWolfSound();
+                    if (stareHud) stareHud.classList.add('hidden');
+                    document.getElementById('interact-prompt').classList.add('hidden');
+                    document.getElementById('gameover-modal').classList.remove('hidden');
+                }
+            }
+        }
+
+        // ==========================================
+        // ТРАВА, МЯГКИЕ СОЛНЕЧНЫЕ ЛУЧИ, ПЫЛЬЦА И ЗВЁЗДЫ
+        // ==========================================
+        function buildGrass() {
+            const count = 2400;
+            const bladeGeo = new THREE.ConeGeometry(0.08, 0.55, 3);
+            bladeGeo.translate(0, 0.275, 0);
+            const bladeMat = new THREE.MeshBasicMaterial({
+                color: 0x2f5e27
+            });
+
+            grassInstancedMesh = new THREE.InstancedMesh(bladeGeo, bladeMat, count);
+            const dummy = new THREE.Object3D();
+            let idx = 0;
+
+            for (let i = 0; i < count * 2 && idx < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const radius = 5 + Math.random() * 88;
+                const x = Math.cos(angle) * radius;
+                const z = Math.sin(angle) * radius;
+
+                if (Math.hypot(x, z - (-18)) < 25.2) continue;
+
+                const y = getTerrainHeight(x, z);
+                dummy.position.set(x, y, z);
+                dummy.rotation.set(
+                    (Math.random() - 0.5) * 0.25,
+                    Math.random() * Math.PI * 2,
+                    (Math.random() - 0.5) * 0.25
+                );
+                const s = 0.65 + Math.random() * 0.9;
+                dummy.scale.set(s, s * (0.8 + Math.random() * 0.7), s);
+                dummy.updateMatrix();
+                grassInstancedMesh.setMatrixAt(idx++, dummy.matrix);
+            }
+
+            grassInstancedMesh.count = idx;
+            grassInstancedMesh.instanceMatrix.needsUpdate = true;
+            scene.add(grassInstancedMesh);
+        }
+
+        function buildGodRaysAndDust() {
+            const rayTex = createRayTexture();
+            godRays = [];
+            for (let i = 0; i < 16; i++) {
+                const mat = new THREE.MeshBasicMaterial({
+                    map: rayTex,
+                    color: 0xfffbeb,
+                    transparent: true,
+                    opacity: 0.16,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false,
+                    side: THREE.DoubleSide
+                });
+                const ray = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 48), mat);
+                ray.position.set((Math.random() - 0.5) * 75, 20, (Math.random() - 0.5) * 75);
+                ray.rotation.z = 0.32;
+                ray.rotation.y = (i / 16) * Math.PI;
+                scene.add(ray);
+                godRays.push(ray);
+            }
+
+            // Лесная пыльца в воздухе
+            const dustCount = 200;
+            const dustGeo = new THREE.BufferGeometry();
+            const dustPos = new Float32Array(dustCount * 3);
+            for (let i = 0; i < dustCount; i++) {
+                dustPos[i * 3] = (Math.random() - 0.5) * 80;
+                dustPos[i * 3 + 1] = 0.8 + Math.random() * 10;
+                dustPos[i * 3 + 2] = (Math.random() - 0.5) * 80;
+            }
+            dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+            const dustMat = new THREE.PointsMaterial({
+                color: 0xfff3b0,
+                size: 0.14,
+                transparent: true,
+                opacity: 0.55
+            });
+            dustParticles = new THREE.Points(dustGeo, dustMat);
+            scene.add(dustParticles);
+        }
+
+        function buildStars() {
+            const starCount = 450;
+            const geo = new THREE.BufferGeometry();
+            const pos = new Float32Array(starCount * 3);
+            for (let i = 0; i < starCount; i++) {
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.random() * Math.PI * 0.45;
+                const r = 220;
+                pos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+                pos[i * 3 + 1] = r * Math.cos(phi);
+                pos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+            }
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            const mat = new THREE.PointsMaterial({
+                color: 0xffffff,
+                size: 1.1,
+                transparent: true,
+                opacity: 0,
+                fog: false
+            });
+            starsPoints = new THREE.Points(geo, mat);
+            scene.add(starsPoints);
+        }
+
+        // ==========================================
+        // ПРОЦЕДУРНЫЕ ТЕКСТУРЫ ДЛЯ СВЕЧЕНИЯ И ЛУЧЕЙ
+        // ==========================================
+        function createSunGlowTexture() {
+            const c = document.createElement('canvas');
+            c.width = 128;
+            c.height = 128;
+            const ctx = c.getContext('2d');
+            const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
+            grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+            grad.addColorStop(0.35, 'rgba(255, 252, 235, 0.65)');
+            grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 128, 128);
+            return new THREE.CanvasTexture(c);
+        }
+
+        function createRedEyeGlowTexture() {
+            const c = document.createElement('canvas');
+            c.width = 64;
+            c.height = 64;
+            const ctx = c.getContext('2d');
+            const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+            grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+            grad.addColorStop(0.28, 'rgba(255, 20, 45, 0.95)');
+            grad.addColorStop(1, 'rgba(255, 0, 20, 0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 64, 64);
+            return new THREE.CanvasTexture(c);
+        }
+
+        function createRayTexture() {
+            const c = document.createElement('canvas');
+            c.width = 64;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+            const grad = ctx.createLinearGradient(0, 0, 0, 256);
+            grad.addColorStop(0, 'rgba(255,255,255,0)');
+            grad.addColorStop(0.35, 'rgba(255,255,255,0.65)');
+            grad.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 64, 256);
+            return new THREE.CanvasTexture(c);
+        }
+
+        // ==========================================
+        // АУДИО (МУЗЫКА, ЛЕС, ШАГИ И ЗВУК В СЕРЕДИНЕ КАЖДОГО ДНЯ)
+        // ==========================================
+        function applyAudioDucking(ducked) {
+            isMiddayPlaying = ducked;
+            const mult = ducked ? 0.5 : 1.0;
+
+            if (bgMusicAudio) {
+                bgMusicAudio.volume = 0.35 * mult;
+            }
+            if (forestSoundsAudio) {
+                forestSoundsAudio.volume = 0.4 * mult;
+            }
+            if (nightMusicAudio) {
+                nightMusicAudio.volume = 0.35 * mult;
+            }
+            if (windNoise) {
+                windNoise.volume.value = ducked ? -34 : -28;
+            }
+            if (stepSynth) {
+                stepSynth.volume.value = ducked ? -26 : -20;
+            }
+        }
+
+        function updateAmbientMusicForPhase() {
+            if (!audioInitialized || !soundEnabled) return;
+            const isNight = currentPhaseIndex === 3;
+            try {
+                if (forestSoundsAudio && forestSoundsAudio.paused) {
+                    forestSoundsAudio.play().catch(() => {});
+                }
+                if (isNight) {
+                    if (bgMusicAudio && !bgMusicAudio.paused) {
+                        bgMusicAudio.pause();
+                    }
+                    if (nightMusicAudio && nightMusicAudio.paused) {
+                        nightMusicAudio.play().catch(() => {});
+                    }
+                } else {
+                    if (nightMusicAudio && !nightMusicAudio.paused) {
+                        nightMusicAudio.pause();
+                        nightMusicAudio.currentTime = 0;
+                    }
+                    if (bgMusicAudio && bgMusicAudio.paused) {
+                        bgMusicAudio.play().catch(() => {});
+                    }
+                }
+            } catch (e) {}
+        }
+
+        function initAudio() {
+            if (audioInitialized) return;
+            try {
+                // Фоновая музыка леса (днём / утром / на закате)
+                bgMusicAudio = new Audio('https://files.catbox.moe/rc2wlo.mp3');
+                bgMusicAudio.loop = true;
+                bgMusicAudio.volume = 0.35;
+
+                // Звуки леса
+                forestSoundsAudio = new Audio('https://files.catbox.moe/687ehs.mp3');
+                forestSoundsAudio.loop = true;
+                forestSoundsAudio.volume = 0.4;
+
+                // Ночная фоновая музыка
+                nightMusicAudio = new Audio('https://files.catbox.moe/r1v1fw.mp3');
+                nightMusicAudio.loop = true;
+                nightMusicAudio.volume = 0.35;
+
+                // Звук в середине дня (усиление 900% через Web Audio GainNode)
+                middayAudio = new Audio('https://files.catbox.moe/3mczrw.mp3');
+                middayAudio.crossOrigin = 'anonymous';
+                middayAudio.preload = 'auto';
+                middayAudio.volume = 1.0;
+
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) {
+                    middayAudioContext = new AudioCtx();
+                    middaySourceNode = middayAudioContext.createMediaElementSource(middayAudio);
+                    middayGainNode = middayAudioContext.createGain();
+                    middayGainNode.gain.value = 9.0; // 900% громкости
+                    middaySourceNode.connect(middayGainNode);
+                    middayGainNode.connect(middayAudioContext.destination);
+                }
+
+                middayAudio.addEventListener('ended', () => {
+                    applyAudioDucking(false);
+                });
+                middayAudio.addEventListener('pause', () => {
+                    applyAudioDucking(false);
+                });
+
+                if (typeof Tone !== 'undefined') {
+                    if (Tone.context && Tone.context.state !== 'running') {
+                        Tone.start().catch(() => {});
+                    }
+                    // Шум ветра в соснах
+                    windFilter = new Tone.Filter(420, 'lowpass').toDestination();
+                    windNoise = new Tone.Noise('pink').connect(windFilter);
+                    windNoise.volume.value = -28;
+                    windNoise.start();
+
+                    // Мягкий звук шагов по хвое
+                    stepFilter = new Tone.Filter(550, 'lowpass').toDestination();
+                    stepSynth = new Tone.NoiseSynth({
+                        noise: { type: 'brown' },
+                        envelope: { attack: 0.01, decay: 0.09, sustain: 0 }
+                    }).connect(stepFilter);
+                    stepSynth.volume.value = -20;
+                }
+
+                audioInitialized = true;
+                if (soundEnabled) {
+                    updateAmbientMusicForPhase();
+                }
+            } catch (e) {
+                console.warn('Аудио не инициализировано:', e);
+            }
+        }
+
+        function playMiddaySound() {
+            if (!soundEnabled) return;
+            if (!audioInitialized) initAudio();
+            if (!middayAudio) return;
+
+            try {
+                if (middayAudioContext && middayAudioContext.state === 'suspended') {
+                    middayAudioContext.resume();
+                }
+                if (middayGainNode) {
+                    middayGainNode.gain.value = 9.0; // 900%
+                }
+                middayAudio.pause();
+                middayAudio.currentTime = 0;
+                middayAudio.volume = 1.0;
+                applyAudioDucking(true);
+                const playPromise = middayAudio.play();
+                if (playPromise && typeof playPromise.catch === 'function') {
+                    playPromise.catch(() => {
+                        applyAudioDucking(false);
+                    });
+                }
+            } catch (e) {
+                applyAudioDucking(false);
+            }
+        }
+
+        function toggleAudio(forceState) {
+            soundEnabled = typeof forceState === 'boolean' ? forceState : !soundEnabled;
+            const iconEl = document.getElementById('sound-icon');
+            const labelEl = document.getElementById('sound-label');
+
+            if (soundEnabled) {
+                if (!audioInitialized) initAudio();
+                if (typeof Tone !== 'undefined' && Tone.context && Tone.context.state !== 'running') {
+                    Tone.start().catch(() => {});
+                }
+                updateAmbientMusicForPhase();
+                if (windNoise && windNoise.state !== 'started') windNoise.start();
+                applyAudioDucking(isMiddayPlaying);
+                iconEl.textContent = '🔊';
+                labelEl.textContent = 'Звук вкл';
+            } else {
+                if (bgMusicAudio) bgMusicAudio.pause();
+                if (forestSoundsAudio) forestSoundsAudio.pause();
+                if (nightMusicAudio) nightMusicAudio.pause();
+                if (middayAudio) middayAudio.pause();
+                stopWolfSound();
+                applyAudioDucking(false);
+                if (windNoise && windNoise.state === 'started') windNoise.stop();
+                iconEl.textContent = '🔇';
+                labelEl.textContent = 'Звук выкл';
+            }
+        }
+
+        // ==========================================
+        // АВТОМАТИЧЕСКАЯ СМЕНА ВРЕМЕНИ СУТОК
+        // ==========================================
+        function updateDayNightCycle(delta) {
+            if (!isPlaying) return;
+
+            phaseTimer += delta;
+            const currentPhase = DAY_PHASES[currentPhaseIndex];
+
+            // Звук в середине КАЖДОГО дня (фаза 'День', длительность 40с -> середина на 20с)
+            if (currentPhaseIndex === 1 && !middayAudioTriggered && phaseTimer >= currentPhase.duration * 0.5) {
+                middayAudioTriggered = true;
+                playMiddaySound();
+            }
+
+            if (phaseTimer >= currentPhase.duration) {
+                phaseTimer -= currentPhase.duration;
+                currentPhaseIndex = (currentPhaseIndex + 1) % DAY_PHASES.length;
+
+                // Сбрасываем флаг воспроизведения при каждом входе в фазу «День»
+                if (currentPhaseIndex === 1) {
+                    middayAudioTriggered = false;
+                }
+                // Сбрасываем лимит открытия шкатулок при наступлении новой ночи
+                if (currentPhaseIndex === 3) {
+                    chestOpenedThisNight = false;
+                }
+
+                updateAmbientMusicForPhase();
+
+                const nextPhase = DAY_PHASES[currentPhaseIndex];
+                const display = document.getElementById('time-display');
+                if (display) {
+                    display.innerHTML = `<span>${nextPhase.icon}</span><span id="time-label">${nextPhase.name}</span>`;
+                }
+            }
+
+            const t = phaseTimer / DAY_PHASES[currentPhaseIndex].duration;
+            let skyColor = new THREE.Color();
+            let sunColor = new THREE.Color(0xffffff);
+            let sunY = 60;
+            let sunIntensity = 1.4;
+            let hemiIntensity = 0.85;
+            let rayOpacity = 0.14;
+            let starOpacity = 0;
+
+            if (currentPhaseIndex === 0) {
+                // Утро (30с)
+                skyColor.setHex(0xa8d5ba).lerp(new THREE.Color(0x87ceeb), t);
+                sunY = 25 + t * 55;
+                sunIntensity = 1.1 + t * 0.5;
+                hemiIntensity = 0.7 + t * 0.2;
+                rayOpacity = 0.18;
+            } else if (currentPhaseIndex === 1) {
+                // День (40с)
+                skyColor.setHex(0x87ceeb);
+                sunY = 80 - Math.abs(t - 0.5) * 16;
+                sunIntensity = 1.65;
+                hemiIntensity = 0.92;
+                rayOpacity = 0.15;
+            } else if (currentPhaseIndex === 2) {
+                // Закат (20с)
+                skyColor.setHex(0xf59e0b).lerp(new THREE.Color(0x312e81), t);
+                sunY = 45 * (1 - t) + 4;
+                sunIntensity = 1.25 * (1 - t * 0.75);
+                hemiIntensity = 0.7 * (1 - t * 0.65);
+                rayOpacity = 0.1 * (1 - t);
+                starOpacity = t * 0.65;
+            } else {
+                // Ночь (60с)
+                skyColor.setHex(0x0b132b);
+                sunY = -20;
+                sunIntensity = 0.22;
+                hemiIntensity = 0.26;
+                rayOpacity = 0.0;
+                starOpacity = 0.9;
+            }
+
+            scene.background.lerp(skyColor, 0.06);
+            scene.fog.color.copy(scene.background);
+
+            sunLight.position.set(45, sunY, -65);
+            sunLight.color.copy(sunColor);
+            sunLight.intensity = sunIntensity;
+            hemiLight.intensity = hemiIntensity;
+
+            if (sunSphere) {
+                sunSphere.position.set(55, sunY * 1.35, -135);
+                sunSphere.visible = sunY > -5;
+                sunSphere.lookAt(camera.position);
+            }
+
+            for (let i = 0; i < sunCrepuscularRays.length; i++) {
+                sunCrepuscularRays[i].material.opacity = rayOpacity * 1.45;
+                sunCrepuscularRays[i].rotation.z += delta * (i % 2 === 0 ? 0.04 : -0.04);
+            }
+
+            for (let i = 0; i < godRays.length; i++) {
+                godRays[i].material.opacity = rayOpacity;
+                godRays[i].rotation.y += delta * 0.05;
+            }
+            if (starsPoints) {
+                starsPoints.material.opacity = starOpacity;
+            }
+        }
+
+        // ==========================================
+        // ДВИЖЕНИЕ ИГРОКА, КОЛЛИЗИИ И АНИМАЦИИ
+        // ==========================================
+        function updatePlayer(delta, elapsed) {
+            if (!isPlaying) return;
+
+            let forward = 0;
+            let right = 0;
+            if (keys['KeyW'] || keys['ArrowUp']) forward += 1;
+            if (keys['KeyS'] || keys['ArrowDown']) forward -= 1;
+            if (keys['KeyD'] || keys['ArrowRight']) right += 1;
+            if (keys['KeyA'] || keys['ArrowLeft']) right -= 1;
+
+            if (touchMove.active) {
+                right += touchMove.dx / 45;
+                forward -= touchMove.dy / 45;
+            }
+
+            const len = Math.hypot(forward, right);
+            if (len > 1) {
+                forward /= len;
+                right /= len;
+            }
+
+            const isSprinting = keys['ShiftLeft'] || keys['ShiftRight'];
+            const currentSpeed = player.speed * (isSprinting ? player.sprintMultiplier : 1);
+
+            const sinYaw = Math.sin(player.yaw);
+            const cosYaw = Math.cos(player.yaw);
+
+            const moveX = (-sinYaw * forward + cosYaw * right) * currentSpeed;
+            const moveZ = (-cosYaw * forward - sinYaw * right) * currentSpeed;
+
+            player.position.x += moveX * delta;
+            player.position.z += moveZ * delta;
+
+            // Границы карты
+            player.position.x = Math.max(-105, Math.min(105, player.position.x));
+            player.position.z = Math.max(-105, Math.min(105, player.position.z));
+
+            // Коллизии со стволами сосен
+            for (let i = 0; i < trees.length; i++) {
+                const t = trees[i];
+                const dx = player.position.x - t.x;
+                const dz = player.position.z - t.z;
+                const dist = Math.hypot(dx, dz);
+                const minDist = t.radius + 0.55;
+                if (dist < minDist && dist > 0.001) {
+                    const push = (minDist - dist) / dist;
+                    player.position.x += dx * push;
+                    player.position.z += dz * push;
+                }
+            }
+
+            // Прыжок и гравитация
+            if (keys['Space'] && player.onGround) {
+                player.velocity.y = player.jumpForce;
+                player.onGround = false;
+            }
+            player.velocity.y -= 24 * delta;
+            player.position.y += player.velocity.y * delta;
+
+            const groundY = getTerrainHeight(player.position.x, player.position.z) + player.height;
+            if (player.position.y <= groundY) {
+                player.position.y = groundY;
+                player.velocity.y = 0;
+                player.onGround = true;
+            }
+
+            camera.rotation.y = player.yaw;
+            camera.rotation.x = player.pitch;
+
+            // Плавный поворот камеры в сторону каменной арки при её появлении
+            if (cameraFocusTimer > 0 && stoneArchGroup) {
+                cameraFocusTimer -= delta;
+                const targetX = stoneArchGroup.position.x;
+                const targetY = getTerrainHeight(targetX, stoneArchGroup.position.z) + 3.2;
+                const targetZ = stoneArchGroup.position.z;
+
+                const dx = targetX - player.position.x;
+                const dy = targetY - player.position.y;
+                const dz = targetZ - player.position.z;
+                const horizDist = Math.max(0.1, Math.hypot(dx, dz));
+
+                const targetYaw = Math.atan2(-dx, -dz);
+                const targetPitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, Math.atan2(dy, horizDist)));
+
+                let yawDiff = targetYaw - player.yaw;
+                while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+                while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+
+                const smoothStep = Math.min(1, delta * 3.8);
+                player.yaw += yawDiff * smoothStep;
+                player.pitch += (targetPitch - player.pitch) * smoothStep;
+                camera.rotation.y = player.yaw;
+                camera.rotation.x = player.pitch;
+            }
+
+            const isMoving = len > 0.1 && player.onGround;
+            const bobOffset = isMoving ? Math.sin(elapsed * (isSprinting ? 14 : 9)) * 0.08 : 0;
+            camera.position.set(player.position.x, player.position.y + bobOffset, player.position.z);
+
+            // Звук шагов
+            if (isMoving && audioInitialized && soundEnabled && stepSynth) {
+                stepTimer += delta * (isSprinting ? 1.55 : 1.0);
+                if (stepTimer >= 0.46) {
+                    stepTimer = 0;
+                    try {
+                        stepSynth.triggerAttackRelease('16n');
+                    } catch (e) {}
+                }
+            }
+
+            // Проверка ближайшей закрытой шкатулки
+            let closest = null;
+            let closestDist = 3.6;
+            for (let i = 0; i < chests.length; i++) {
+                const c = chests[i];
+                if (c.opened) continue;
+                const d = Math.hypot(player.position.x - c.x, player.position.z - c.z);
+                if (d < closestDist) {
+                    closestDist = d;
+                    closest = c;
+                }
+            }
+            nearestChest = closest;
+            const promptEl = document.getElementById('interact-prompt');
+            const promptTextEl = document.getElementById('interact-prompt-text');
+            if (promptEl && promptTextEl) {
+                if (nearestChest) {
+                    if (currentPhaseIndex !== 3) {
+                        promptTextEl.innerHTML = 'Шкатулка заперта <span class="text-amber-300">(открывается только ночью)</span>';
+                    } else if (chestOpenedThisNight) {
+                        promptTextEl.innerHTML = 'Лимит исчерпан <span class="text-amber-300">(1 шкатулка за ночь)</span>';
+                    } else {
+                        promptTextEl.innerHTML = 'Открыть шкатулку <span class="text-amber-300">[E]</span>';
+                    }
+                    promptEl.classList.remove('hidden');
+                } else {
+                    promptEl.classList.add('hidden');
+                }
+            }
+
+            // Обновление названия локации и проверка появления / входа в каменную арку у озера
+            const distToLake = Math.hypot(player.position.x, player.position.z - (-18));
+            const locLabel = document.getElementById('location-label');
+            if (locLabel) {
+                locLabel.textContent = distToLake < 26 ? 'Берег лесного озера' : 'Сосновый бор';
+            }
+
+            if (crystalFound && !archTriggered && distToLake < 26.5) {
+                triggerStoneArch();
+            }
+
+            if (archTriggered && archRiseProgress >= 0.85 && !gameWon && stoneArchGroup) {
+                const dxArch = Math.abs(player.position.x - stoneArchGroup.position.x);
+                const dzArch = Math.abs(player.position.z - stoneArchGroup.position.z);
+                if (dxArch < 1.85 && dzArch < 1.35) {
+                    gameWon = true;
+                    isPlaying = false;
+                    document.getElementById('win-modal').classList.remove('hidden');
+                    document.getElementById('interact-prompt').classList.add('hidden');
+                    playChestOpenSound(true);
+                }
+            }
+        }
+
+        function updateEnvironment(time, delta) {
+            // Лёгкая рябь воды
+            if (waterMesh) {
+                waterMesh.position.y = -0.05 + Math.sin(time * 1.4) * 0.025;
+            }
+
+            // Плавание рыбок в озере
+            const lakeZ = -18;
+            for (let i = 0; i < fishList.length; i++) {
+                const f = fishList[i];
+                f.angle += f.orbitSpeed * delta;
+                const fx = Math.cos(f.angle) * f.orbitRadius;
+                const fz = lakeZ + Math.sin(f.angle) * f.orbitRadius;
+                f.group.position.set(fx, f.depth + Math.sin(time * 2.2 + f.phase) * 0.08, fz);
+
+                const nextAngle = f.angle + (f.orbitSpeed >= 0 ? 0.05 : -0.05);
+                const nx = Math.cos(nextAngle) * f.orbitRadius;
+                const nz = lakeZ + Math.sin(nextAngle) * f.orbitRadius;
+                f.group.lookAt(nx, f.group.position.y, nz);
+                if (f.tail) {
+                    f.tail.rotation.y = Math.sin(time * 12 + f.phase) * 0.45;
+                }
+            }
+
+            // Движение лесной пыльцы
+            if (dustParticles) {
+                dustParticles.rotation.y = time * 0.025;
+            }
+
+            // Анимация крышек и находок в шкатулках
+            for (let i = 0; i < chests.length; i++) {
+                const c = chests[i];
+                if (!c.opened && c.beacon) {
+                    c.beacon.rotation.y = time * 2.2 + c.id;
+                    c.beacon.position.y = 1.05 + Math.sin(time * 3.0 + c.id) * 0.12;
+                }
+                if (c.opened && c.openProgress < 1) {
+                    c.openProgress = Math.min(1, c.openProgress + delta * 2.4);
+                    const ease = 1 - Math.pow(1 - c.openProgress, 3);
+                    c.lidPivot.rotation.x = -ease * (Math.PI * 0.58);
+                }
+                if (c.opened && c.itemMesh) {
+                    c.itemMesh.rotation.y = time * 2.0;
+                    c.itemMesh.position.y = (c.isCrystal ? 0.72 : 0.64) + Math.sin(time * 3.5) * 0.06;
+                }
+                if (c.isCrystal && c.itemLight) {
+                    c.itemLight.intensity = 2.8 + Math.sin(time * 5.0) * 0.9;
+                }
+            }
+
+            // Подъём каменной арки из земли и анимация её лучей
+            if (archTriggered && stoneArchGroup) {
+                const targetY = getTerrainHeight(stoneArchGroup.position.x, stoneArchGroup.position.z);
+                if (archRiseProgress < 1) {
+                    archRiseProgress = Math.min(1, archRiseProgress + delta * 0.42);
+                    const ease = 1 - Math.pow(1 - archRiseProgress, 3);
+                    stoneArchGroup.position.y = (targetY - 7.5) + 7.5 * ease;
+                }
+                if (archPortalGlow) {
+                    archPortalGlow.material.opacity = 0.28 + Math.sin(time * 4.0) * 0.12;
+                }
+                if (archLight) {
+                    archLight.intensity = 5.0 + Math.sin(time * 4.5) * 1.5;
+                }
+                for (let i = 0; i < archRays.length; i++) {
+                    archRays[i].rotation.z += delta * (i % 2 === 0 ? 0.35 : -0.35);
+                    archRays[i].material.opacity = 0.32 + Math.sin(time * 3.0 + i) * 0.14;
+                }
+            }
+        }
+
+        function startGame() {
+            isPlaying = true;
+            document.getElementById('overlay').classList.add('opacity-0', 'pointer-events-none');
+            document.getElementById('hud').classList.remove('opacity-0');
+            document.getElementById('crosshair').classList.remove('opacity-0');
+            if (soundEnabled) {
+                initAudio();
+                if (typeof Tone !== 'undefined' && Tone.context && Tone.context.state !== 'running') {
+                    Tone.start().then(() => {
+                        if (windNoise && windNoise.state !== 'started') windNoise.start();
+                    }).catch(() => {});
+                }
+                updateAmbientMusicForPhase();
+            }
+        }
+
+        function pauseGame() {
+            isPlaying = false;
+            document.getElementById('overlay').classList.remove('opacity-0', 'pointer-events-none');
+            document.getElementById('hud').classList.add('opacity-0');
+            document.getElementById('crosshair').classList.add('opacity-0');
+            document.getElementById('interact-prompt').classList.add('hidden');
+        }
+
+        function setupControls() {
+            const startBtn = document.getElementById('start-btn');
+            const menuBtn = document.getElementById('menu-btn');
+            const soundBtn = document.getElementById('sound-btn');
+            const interactPrompt = document.getElementById('interact-prompt');
+            const restartBtn = document.getElementById('restart-btn');
+            const retryWolfBtn = document.getElementById('retry-wolf-btn');
+            const canvas = document.getElementById('game-canvas');
+            const moveZone = document.getElementById('move-zone');
+            const moveStick = document.getElementById('move-stick');
+
+            startBtn.addEventListener('click', () => {
+                preloadWolfSounds();
+                startGame();
+            });
+            menuBtn.addEventListener('click', pauseGame);
+            soundBtn.addEventListener('click', () => toggleAudio());
+            interactPrompt.addEventListener('click', () => {
+                if (isPlaying && nearestChest) openChest(nearestChest);
+            });
+            restartBtn.addEventListener('click', () => {
+                document.getElementById('win-modal').classList.add('hidden');
+                isPlaying = true;
+            });
+            retryWolfBtn.addEventListener('click', () => {
+                document.getElementById('gameover-modal').classList.add('hidden');
+                resetWolf();
+                player.position.set(0, getTerrainHeight(0, 26) + player.height, 26);
+                player.velocity.set(0, 0, 0);
+                player.yaw = 0;
+                player.pitch = 0;
+                gameOver = false;
+                isPlaying = true;
+            });
+
+            // Первый клик/касание подготавливает аудиоконтекст
+            const unlockAudioOnce = () => {
+                if (!audioInitialized && soundEnabled) initAudio();
+                if (typeof Tone !== 'undefined' && Tone.context && Tone.context.state !== 'running') {
+                    Tone.start().then(() => {
+                        if (soundEnabled && windNoise && windNoise.state !== 'started') {
+                            windNoise.start();
+                        }
+                    }).catch(() => {});
+                }
+                if (soundEnabled) updateAmbientMusicForPhase();
+                window.removeEventListener('pointerdown', unlockAudioOnce);
+            };
+            window.addEventListener('pointerdown', unlockAudioOnce);
+
+            // Клавиатура
+            window.addEventListener('keydown', (e) => {
+                keys[e.code] = true;
+                if (e.code === 'KeyE' && isPlaying && nearestChest) {
+                    openChest(nearestChest);
+                }
+                if (e.code === 'Escape' && isPlaying) pauseGame();
+            });
+            window.addEventListener('keyup', (e) => {
+                keys[e.code] = false;
+            });
+
+            // Обзор мышью
+            canvas.addEventListener('mousedown', (e) => {
+                if (!isPlaying) return;
+                isMouseDragging = true;
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            });
+            window.addEventListener('mousemove', (e) => {
+                if (!isPlaying || !isMouseDragging) return;
+                const dx = e.clientX - lastMouseX;
+                const dy = e.clientY - lastMouseY;
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+
+                player.yaw -= dx * LOOK_SENSITIVITY_MOUSE;
+                player.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, player.pitch - dy * LOOK_SENSITIVITY_MOUSE));
+            });
+            window.addEventListener('mouseup', () => {
+                isMouseDragging = false;
+            });
+
+            // Сенсорный джойстик движения
+            moveZone.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                const t = e.changedTouches[0];
+                touchMove.active = true;
+                touchMove.id = t.identifier;
+                touchMove.startX = t.clientX;
+                touchMove.startY = t.clientY;
+                touchMove.dx = 0;
+                touchMove.dy = 0;
+            }, { passive: false });
+
+            moveZone.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const t = e.changedTouches[i];
+                    if (t.identifier === touchMove.id) {
+                        const rawDx = t.clientX - touchMove.startX;
+                        const rawDy = t.clientY - touchMove.startY;
+                        const dist = Math.hypot(rawDx, rawDy);
+                        const maxR = 42;
+                        const clamped = dist > maxR ? maxR / dist : 1;
+                        touchMove.dx = rawDx * clamped;
+                        touchMove.dy = rawDy * clamped;
+                        moveStick.style.transform = `translate(${touchMove.dx}px, ${touchMove.dy}px)`;
+                    }
+                }
+            }, { passive: false });
+
+            const resetMoveStick = (e) => {
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    if (e.changedTouches[i].identifier === touchMove.id) {
+                        touchMove.active = false;
+                        touchMove.id = null;
+                        touchMove.dx = 0;
+                        touchMove.dy = 0;
+                        moveStick.style.transform = 'translate(0px, 0px)';
+                    }
+                }
+            };
+            moveZone.addEventListener('touchend', resetMoveStick);
+            moveZone.addEventListener('touchcancel', resetMoveStick);
+
+            // Сенсорный обзор по экрану
+            canvas.addEventListener('touchstart', (e) => {
+                if (!isPlaying) return;
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const t = e.changedTouches[i];
+                    if (!touchLook.active) {
+                        touchLook.active = true;
+                        touchLook.id = t.identifier;
+                        touchLook.lastX = t.clientX;
+                        touchLook.lastY = t.clientY;
+                    }
+                }
+            }, { passive: true });
+
+            canvas.addEventListener('touchmove', (e) => {
+                if (!isPlaying || !touchLook.active) return;
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    const t = e.changedTouches[i];
+                    if (t.identifier === touchLook.id) {
+                        const dx = t.clientX - touchLook.lastX;
+                        const dy = t.clientY - touchLook.lastY;
+                        touchLook.lastX = t.clientX;
+                        touchLook.lastY = t.clientY;
+
+                        player.yaw -= dx * LOOK_SENSITIVITY_TOUCH;
+                        player.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, player.pitch - dy * LOOK_SENSITIVITY_TOUCH));
+                    }
+                }
+            }, { passive: true });
+
+            const resetTouchLook = (e) => {
+                for (let i = 0; i < e.changedTouches.length; i++) {
+                    if (e.changedTouches[i].identifier === touchLook.id) {
+                        touchLook.active = false;
+                        touchLook.id = null;
+                    }
+                }
+            };
+            canvas.addEventListener('touchend', resetTouchLook);
+            canvas.addEventListener('touchcancel', resetTouchLook);
+        }
+
+        function onWindowResize() {
+            if (!camera || !renderer) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // ==========================================
+        // ГЛАВНЫЙ ЦИКЛ РЕНДЕРИНГА
+        // ==========================================
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = Math.min(clock.getDelta(), 0.1);
+            const elapsed = clock.getElapsedTime();
+
+            updateDayNightCycle(delta);
+            updatePlayer(delta, elapsed);
+            updateNightWolf(delta, elapsed);
+            updateEnvironment(elapsed, delta);
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            initScene();
+            setupControls();
+            animate();
+        };
+    </script>
+</body>
+</html>
