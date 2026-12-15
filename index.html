@@ -213,6 +213,12 @@
     <!-- Сенсорный джойстик движения для мобильных устройств -->
     <div id="move-zone" class="touch-zone"><div id="move-stick" class="touch-stick"></div></div>
 
+    <!-- Встроенные аудио-элементы для гарантированного запуска на GitHub Pages / мобильных браузерах -->
+    <audio id="audio-bg" src="https://files.catbox.moe/rc2wlo.mp3" loop preload="auto" playsinline referrerpolicy="no-referrer"></audio>
+    <audio id="audio-forest" src="https://files.catbox.moe/687ehs.mp3" loop preload="auto" playsinline referrerpolicy="no-referrer"></audio>
+    <audio id="audio-night" src="https://files.catbox.moe/r1v1fw.mp3" loop preload="auto" playsinline referrerpolicy="no-referrer"></audio>
+    <audio id="audio-midday" src="https://files.catbox.moe/3mczrw.mp3" preload="auto" playsinline referrerpolicy="no-referrer"></audio>
+
     <script>
         // ==========================================
         // ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ И СОСТОЯНИЕ ИГРЫ
@@ -266,11 +272,11 @@
         let soundEnabled = true;
         let audioInitialized = false;
 
-        // Вспомогательные аудио-объекты
+        // Вспомогательные аудио-объекты и процедурный фолбэк (на случай блокировки внешних mp3)
         let windNoise, windFilter, bgMusicAudio, forestSoundsAudio, nightMusicAudio, middayAudio, stepSynth, stepFilter;
-        let middayAudioContext = null;
-        let middayGainNode = null;
-        let middaySourceNode = null;
+        let fallbackPadSynth = null;
+        let fallbackMusicLoop = null;
+        let useFallbackMusic = false;
         let middayAudioTriggered = false;
         let isMiddayPlaying = false;
         let stepTimer = 0;
@@ -1486,35 +1492,73 @@
             const mult = ducked ? 0.5 : 1.0;
 
             if (bgMusicAudio) {
-                bgMusicAudio.volume = 0.35 * mult;
+                bgMusicAudio.volume = 0.45 * mult;
             }
             if (forestSoundsAudio) {
-                forestSoundsAudio.volume = 0.4 * mult;
+                forestSoundsAudio.volume = 0.5 * mult;
             }
             if (nightMusicAudio) {
-                nightMusicAudio.volume = 0.35 * mult;
+                nightMusicAudio.volume = 0.45 * mult;
             }
             if (windNoise) {
-                windNoise.volume.value = ducked ? -34 : -28;
+                windNoise.volume.value = ducked ? -30 : -22;
+            }
+            if (fallbackPadSynth) {
+                fallbackPadSynth.volume.value = ducked ? -24 : -16;
             }
             if (stepSynth) {
                 stepSynth.volume.value = ducked ? -26 : -20;
             }
         }
 
+        function startFallbackMusicIfNeeded() {
+            if (useFallbackMusic || typeof Tone === 'undefined') return;
+            useFallbackMusic = true;
+            try {
+                fallbackPadSynth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: 'sine' },
+                    envelope: { attack: 1.5, decay: 1.0, sustain: 0.6, release: 2.5 }
+                }).toDestination();
+                fallbackPadSynth.volume.value = isMiddayPlaying ? -24 : -16;
+
+                const dayChords = [
+                    ['C4', 'E4', 'G4', 'B4'],
+                    ['A3', 'C4', 'E4', 'G4'],
+                    ['F3', 'A3', 'C4', 'E4'],
+                    ['G3', 'B3', 'D4', 'F4']
+                ];
+                const nightChords = [
+                    ['D3', 'F3', 'A3'],
+                    ['Bb2', 'D3', 'F3'],
+                    ['G2', 'Bb2', 'D3'],
+                    ['A2', 'C#3', 'E3']
+                ];
+                let step = 0;
+                fallbackMusicLoop = setInterval(() => {
+                    if (!soundEnabled || !isPlaying || !fallbackPadSynth) return;
+                    const chords = currentPhaseIndex === 3 ? nightChords : dayChords;
+                    fallbackPadSynth.triggerAttackRelease(chords[step % chords.length], '2n');
+                    step++;
+                }, 3200);
+            } catch (e) {}
+        }
+
         function updateAmbientMusicForPhase() {
-            if (!audioInitialized || !soundEnabled) return;
+            if (!soundEnabled) return;
+            if (!audioInitialized) initAudio();
             const isNight = currentPhaseIndex === 3;
             try {
                 if (forestSoundsAudio && forestSoundsAudio.paused) {
-                    forestSoundsAudio.play().catch(() => {});
+                    const fp = forestSoundsAudio.play();
+                    if (fp && fp.catch) fp.catch(() => startFallbackMusicIfNeeded());
                 }
                 if (isNight) {
                     if (bgMusicAudio && !bgMusicAudio.paused) {
                         bgMusicAudio.pause();
                     }
                     if (nightMusicAudio && nightMusicAudio.paused) {
-                        nightMusicAudio.play().catch(() => {});
+                        const np = nightMusicAudio.play();
+                        if (np && np.catch) np.catch(() => startFallbackMusicIfNeeded());
                     }
                 } else {
                     if (nightMusicAudio && !nightMusicAudio.paused) {
@@ -1522,63 +1566,40 @@
                         nightMusicAudio.currentTime = 0;
                     }
                     if (bgMusicAudio && bgMusicAudio.paused) {
-                        bgMusicAudio.play().catch(() => {});
+                        const bp = bgMusicAudio.play();
+                        if (bp && bp.catch) bp.catch(() => startFallbackMusicIfNeeded());
                     }
                 }
-            } catch (e) {}
+            } catch (e) {
+                startFallbackMusicIfNeeded();
+            }
         }
 
         function initAudio() {
             if (audioInitialized) return;
             try {
-                // Фоновая музыка леса (днём / утром / на закате)
-                bgMusicAudio = new Audio('https://files.catbox.moe/rc2wlo.mp3');
-                bgMusicAudio.referrerPolicy = 'no-referrer';
-                bgMusicAudio.loop = true;
-                bgMusicAudio.preload = 'auto';
-                bgMusicAudio.volume = 0.35;
+                bgMusicAudio = document.getElementById('audio-bg');
+                forestSoundsAudio = document.getElementById('audio-forest');
+                nightMusicAudio = document.getElementById('audio-night');
+                middayAudio = document.getElementById('audio-midday');
 
-                // Звуки леса
-                forestSoundsAudio = new Audio('https://files.catbox.moe/687ehs.mp3');
-                forestSoundsAudio.referrerPolicy = 'no-referrer';
-                forestSoundsAudio.loop = true;
-                forestSoundsAudio.preload = 'auto';
-                forestSoundsAudio.volume = 0.4;
-
-                // Ночная фоновая музыка
-                nightMusicAudio = new Audio('https://files.catbox.moe/r1v1fw.mp3');
-                nightMusicAudio.referrerPolicy = 'no-referrer';
-                nightMusicAudio.loop = true;
-                nightMusicAudio.preload = 'auto';
-                nightMusicAudio.volume = 0.35;
-
-                // Звук в середине дня (без crossOrigin, чтобы не блокировалось на GitHub Pages)
-                middayAudio = new Audio('https://files.catbox.moe/3mczrw.mp3');
-                middayAudio.referrerPolicy = 'no-referrer';
-                middayAudio.preload = 'auto';
-                middayAudio.volume = 1.0;
-
-                try {
-                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                    if (AudioCtx) {
-                        middayAudioContext = new AudioCtx();
-                        middaySourceNode = middayAudioContext.createMediaElementSource(middayAudio);
-                        middayGainNode = middayAudioContext.createGain();
-                        middayGainNode.gain.value = 9.0; // 900% громкости
-                        middaySourceNode.connect(middayGainNode);
-                        middayGainNode.connect(middayAudioContext.destination);
-                    }
-                } catch (ctxErr) {
-                    middayAudioContext = null;
-                    middayGainNode = null;
+                if (bgMusicAudio) {
+                    bgMusicAudio.volume = 0.45;
+                    bgMusicAudio.addEventListener('error', startFallbackMusicIfNeeded);
                 }
-
-                middayAudio.addEventListener('ended', () => {
-                    applyAudioDucking(false);
-                });
-                middayAudio.addEventListener('pause', () => {
-                    applyAudioDucking(false);
-                });
+                if (forestSoundsAudio) {
+                    forestSoundsAudio.volume = 0.5;
+                    forestSoundsAudio.addEventListener('error', startFallbackMusicIfNeeded);
+                }
+                if (nightMusicAudio) {
+                    nightMusicAudio.volume = 0.45;
+                    nightMusicAudio.addEventListener('error', startFallbackMusicIfNeeded);
+                }
+                if (middayAudio) {
+                    middayAudio.volume = 1.0;
+                    middayAudio.addEventListener('ended', () => applyAudioDucking(false));
+                    middayAudio.addEventListener('pause', () => applyAudioDucking(false));
+                }
 
                 if (typeof Tone !== 'undefined') {
                     if (Tone.context && Tone.context.state !== 'running') {
@@ -1587,7 +1608,7 @@
                     // Шум ветра в соснах
                     windFilter = new Tone.Filter(420, 'lowpass').toDestination();
                     windNoise = new Tone.Noise('pink').connect(windFilter);
-                    windNoise.volume.value = -28;
+                    windNoise.volume.value = -22;
                     windNoise.start();
 
                     // Мягкий звук шагов по хвое
@@ -1600,9 +1621,6 @@
                 }
 
                 audioInitialized = true;
-                if (soundEnabled) {
-                    updateAmbientMusicForPhase();
-                }
             } catch (e) {
                 console.warn('Аудио не инициализировано:', e);
             }
@@ -1614,12 +1632,6 @@
             if (!middayAudio) return;
 
             try {
-                if (middayAudioContext && middayAudioContext.state === 'suspended') {
-                    middayAudioContext.resume();
-                }
-                if (middayGainNode) {
-                    middayGainNode.gain.value = 9.0; // 900%
-                }
                 middayAudio.pause();
                 middayAudio.currentTime = 0;
                 middayAudio.volume = 1.0;
