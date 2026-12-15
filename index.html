@@ -2,7 +2,10 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>3D Сосновый Лес и Озеро</title>
     <!-- Подключение Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -23,6 +26,7 @@
             padding: 0;
             width: 100%;
             height: 100%;
+            height: 100dvh;
             overflow: hidden;
             font-family: 'Inter', sans-serif;
             background-color: #0b1912;
@@ -97,9 +101,17 @@
                 <div class="flex justify-between gap-2"><span>Шкатулки (20 шт.):</span> <span class="font-semibold text-amber-300 text-right">Клавиша E / Кнопка</span></div>
             </div>
 
-            <button id="start-btn" class="w-full py-4 px-6 rounded-2xl font-bold text-slate-900 bg-gradient-to-r from-amber-300 via-yellow-300 to-emerald-300 hover:brightness-110 active:scale-95 transition-all shadow-lg shadow-amber-500/20 cursor-pointer">
-                Начать прогулку
-            </button>
+            <div class="space-y-2.5">
+                <button id="start-btn" class="w-full py-4 px-6 rounded-2xl font-bold text-slate-900 bg-gradient-to-r from-amber-300 via-yellow-300 to-emerald-300 hover:brightness-110 active:scale-95 transition-all shadow-lg shadow-amber-500/20 cursor-pointer">
+                    Начать прогулку
+                </button>
+                <button id="menu-fullscreen-btn" class="w-full py-3 px-5 rounded-2xl font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/20 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2 text-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path>
+                    </svg>
+                    <span id="menu-fullscreen-label">Открыть на весь экран</span>
+                </button>
+            </div>
         </div>
     </div>
 
@@ -124,6 +136,12 @@
                 <span>☀️</span>
                 <span id="time-label">Утро</span>
             </div>
+            <button id="fullscreen-btn" title="На весь экран [F]" class="glass-panel px-3.5 py-2 rounded-2xl text-white text-xs sm:text-sm font-medium hover:bg-white/15 active:scale-95 transition cursor-pointer flex items-center gap-1.5">
+                <svg id="fullscreen-icon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path>
+                </svg>
+                <span class="hidden sm:inline" id="fullscreen-label">Весь экран</span>
+            </button>
             <button id="sound-btn" class="glass-panel px-3.5 py-2 rounded-2xl text-white text-xs sm:text-sm font-medium hover:bg-white/15 active:scale-95 transition cursor-pointer flex items-center gap-1.5">
                 <span id="sound-icon">🔊</span>
                 <span class="hidden sm:inline" id="sound-label">Звук вкл</span>
@@ -306,6 +324,66 @@
         ];
 
         // ==========================================
+        // ПОЛНОЭКРАННЫЙ РЕЖИМ (СКРЫТИЕ ПАНЕЛИ БРАУЗЕРА)
+        // ==========================================
+        function isFullscreenActive() {
+            return !!(
+                document.fullscreenElement ||
+                document.webkitFullscreenElement ||
+                document.mozFullScreenElement ||
+                document.msFullscreenElement
+            );
+        }
+
+        function updateFullscreenButtonsUI() {
+            const active = isFullscreenActive();
+            const hudLabel = document.getElementById('fullscreen-label');
+            const menuLabel = document.getElementById('menu-fullscreen-label');
+            const hudIcon = document.getElementById('fullscreen-icon');
+
+            if (hudLabel) {
+                hudLabel.textContent = active ? 'Свернуть' : 'Весь экран';
+            }
+            if (menuLabel) {
+                menuLabel.textContent = active ? 'Выйти из полноэкранного режима' : 'Открыть на весь экран';
+            }
+            if (hudIcon) {
+                hudIcon.innerHTML = active
+                    ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 9V4m0 5H4m5 0L3 3m12 6V4m0 5h5m-5 0l6-6M9 15v5m0-5H4m5 0l-6 6m12-6v5m0-5h5m-5 0l6 6"></path>'
+                    : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path>';
+            }
+        }
+
+        function toggleFullscreen() {
+            const docEl = document.documentElement;
+            if (!isFullscreenActive()) {
+                const req = docEl.requestFullscreen ||
+                            docEl.webkitRequestFullscreen ||
+                            docEl.mozRequestFullScreen ||
+                            docEl.msRequestFullscreen;
+                if (req) {
+                    const p = req.call(docEl, { navigationUI: 'hide' });
+                    if (p && typeof p.catch === 'function') {
+                        p.catch(() => {
+                            window.scrollTo(0, 1);
+                        });
+                    }
+                } else {
+                    window.scrollTo(0, 1);
+                }
+            } else {
+                const exit = document.exitFullscreen ||
+                             document.webkitExitFullscreen ||
+                             document.mozCancelFullScreen ||
+                             document.msExitFullscreen;
+                if (exit) {
+                    const p = exit.call(document);
+                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                }
+            }
+        }
+
+        // ==========================================
         // ИНИЦИАЛИЗАЦИЯ 3D-СЦЕНЫ
         // ==========================================
         function initScene() {
@@ -343,6 +421,14 @@
             camera.position.copy(player.position);
 
             window.addEventListener('resize', onWindowResize);
+            document.addEventListener('fullscreenchange', () => {
+                updateFullscreenButtonsUI();
+                onWindowResize();
+            });
+            document.addEventListener('webkitfullscreenchange', () => {
+                updateFullscreenButtonsUI();
+                onWindowResize();
+            });
         }
 
         // ==========================================
@@ -1216,7 +1302,6 @@
                     stareSec.textContent = `${Math.min(4.0, wolfStareTime).toFixed(1)} / 4.0 с`;
                 }
 
-                // Если игрок смотрел на волка 4 секунды — волк убегает
                 // Если игрок смотрел на волка 4 секунды — волк убегает, но фраза доигрывает до конца
                 if (wolfStareTime >= 4.0) {
                     wolfState = 'fleeing';
@@ -1939,6 +2024,8 @@
             const startBtn = document.getElementById('start-btn');
             const menuBtn = document.getElementById('menu-btn');
             const soundBtn = document.getElementById('sound-btn');
+            const fullscreenBtn = document.getElementById('fullscreen-btn');
+            const menuFullscreenBtn = document.getElementById('menu-fullscreen-btn');
             const interactPrompt = document.getElementById('interact-prompt');
             const restartBtn = document.getElementById('restart-btn');
             const retryWolfBtn = document.getElementById('retry-wolf-btn');
@@ -1952,6 +2039,8 @@
             });
             menuBtn.addEventListener('click', pauseGame);
             soundBtn.addEventListener('click', () => toggleAudio());
+            if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
+            if (menuFullscreenBtn) menuFullscreenBtn.addEventListener('click', toggleFullscreen);
             interactPrompt.addEventListener('click', () => {
                 if (isPlaying && nearestChest) openChest(nearestChest);
             });
@@ -1990,6 +2079,9 @@
                 keys[e.code] = true;
                 if (e.code === 'KeyE' && isPlaying && nearestChest) {
                     openChest(nearestChest);
+                }
+                if (e.code === 'KeyF') {
+                    toggleFullscreen();
                 }
                 if (e.code === 'Escape' && isPlaying) pauseGame();
             });
@@ -2129,6 +2221,7 @@
         window.onload = function () {
             initScene();
             setupControls();
+            updateFullscreenButtonsUI();
             animate();
         };
     </script>
