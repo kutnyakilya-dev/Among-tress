@@ -1533,33 +1533,44 @@
             try {
                 // Фоновая музыка леса (днём / утром / на закате)
                 bgMusicAudio = new Audio('https://files.catbox.moe/rc2wlo.mp3');
+                bgMusicAudio.referrerPolicy = 'no-referrer';
                 bgMusicAudio.loop = true;
+                bgMusicAudio.preload = 'auto';
                 bgMusicAudio.volume = 0.35;
 
                 // Звуки леса
                 forestSoundsAudio = new Audio('https://files.catbox.moe/687ehs.mp3');
+                forestSoundsAudio.referrerPolicy = 'no-referrer';
                 forestSoundsAudio.loop = true;
+                forestSoundsAudio.preload = 'auto';
                 forestSoundsAudio.volume = 0.4;
 
                 // Ночная фоновая музыка
                 nightMusicAudio = new Audio('https://files.catbox.moe/r1v1fw.mp3');
+                nightMusicAudio.referrerPolicy = 'no-referrer';
                 nightMusicAudio.loop = true;
+                nightMusicAudio.preload = 'auto';
                 nightMusicAudio.volume = 0.35;
 
-                // Звук в середине дня (усиление 900% через Web Audio GainNode)
+                // Звук в середине дня (без crossOrigin, чтобы не блокировалось на GitHub Pages)
                 middayAudio = new Audio('https://files.catbox.moe/3mczrw.mp3');
-                middayAudio.crossOrigin = 'anonymous';
+                middayAudio.referrerPolicy = 'no-referrer';
                 middayAudio.preload = 'auto';
                 middayAudio.volume = 1.0;
 
-                const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (AudioCtx) {
-                    middayAudioContext = new AudioCtx();
-                    middaySourceNode = middayAudioContext.createMediaElementSource(middayAudio);
-                    middayGainNode = middayAudioContext.createGain();
-                    middayGainNode.gain.value = 9.0; // 900% громкости
-                    middaySourceNode.connect(middayGainNode);
-                    middayGainNode.connect(middayAudioContext.destination);
+                try {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) {
+                        middayAudioContext = new AudioCtx();
+                        middaySourceNode = middayAudioContext.createMediaElementSource(middayAudio);
+                        middayGainNode = middayAudioContext.createGain();
+                        middayGainNode.gain.value = 9.0; // 900% громкости
+                        middaySourceNode.connect(middayGainNode);
+                        middayGainNode.connect(middayAudioContext.destination);
+                    }
+                } catch (ctxErr) {
+                    middayAudioContext = null;
+                    middayGainNode = null;
                 }
 
                 middayAudio.addEventListener('ended', () => {
@@ -2003,12 +2014,19 @@
             document.getElementById('crosshair').classList.remove('opacity-0');
             if (soundEnabled) {
                 initAudio();
+                // Синхронный запуск музыки в момент нажатия кнопки для обхода ограничений GitHub Pages / Chrome
+                if (currentPhaseIndex === 3) {
+                    if (nightMusicAudio) nightMusicAudio.play().catch(() => {});
+                } else {
+                    if (bgMusicAudio) bgMusicAudio.play().catch(() => {});
+                }
+                if (forestSoundsAudio) forestSoundsAudio.play().catch(() => {});
+
                 if (typeof Tone !== 'undefined' && Tone.context && Tone.context.state !== 'running') {
                     Tone.start().then(() => {
                         if (windNoise && windNoise.state !== 'started') windNoise.start();
                     }).catch(() => {});
                 }
-                updateAmbientMusicForPhase();
             }
         }
 
